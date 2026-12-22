@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "FresherPilot Autofill",
-  "version": "1.28.8",
-  "description": "Fills job application forms from your FresherPilot profile and auto-applies in your own browser, and reads Naukri searches for the app.",
+  "name": "JobKite Autofill",
+  "version": "1.30.0",
+  "description": "Fills job application forms from your JobKite profile and, if you turn it on, applies for you in your own browser.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -17,7 +17,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "FresherPilot Autofill",
+    "default_title": "JobKite Autofill",
     "default_popup": "popup.html"
   },
   "content_scripts": [
@@ -27,6 +27,15 @@
       ],
       "js": [
         "tgwatch.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.linkedin.com/*"
+      ],
+      "js": [
+        "lipost.js"
       ],
       "run_at": "document_idle"
     },

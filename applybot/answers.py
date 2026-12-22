@@ -7,6 +7,7 @@ import unicodedata
 from typing import Any, Callable
 
 from .answerbank import alias_match, bank_answer, alts as _alts
+from . import person
 from .understand import conform, describe, learn_error, spec_for
 
 CONSENT = re.compile(r"(check (the )?box|tick (the )?box|^\W*(i |we )?(agree|accept|consent|confirm|acknowledge|understand)\b|have read (and|the)|confirm (that )?(you|i)|i agree|agree to|i accept|accept (the )?(terms|privacy|policy)|consent|terms (and|&) conditions|privacy (policy|notice|statement)|declar|certify|confirm that|acknowledge|"
@@ -32,7 +33,7 @@ def ctc_for(field: dict[str, Any], raw: str) -> str:
         return ""
     amount = float(m.group(0))
     if amount == 0:
-        return "1"   # a fresher has no salary, but portals reject 0 ("must be greater than 0"): owner said enter 1 (Nov 19)
+        return "1"   # no salary so far, but portals reject 0 ("must be greater than 0")
     lpa = amount / 100000 if amount >= 1000 else amount
     hint = f"{field.get('label', '')} {field.get('placeholder', '')} {field.get('hint', '')}".lower()
     if re.search(r"monthly|per month", hint):
@@ -63,7 +64,7 @@ def as_app_field(f: dict[str, Any]) -> dict[str, Any]:
 
 
 def form_only(profile: dict[str, Any]) -> list[str]:
-    """Skills the owner uses but keeps off the resume (me.json skills.form_only): forms count them as skills he has."""
+    """Skills the owner uses but keeps off the resume (me.json skills.form_only): forms count them as skills they have."""
     sk = profile.get("skills")
     return [str(x) for x in (sk.get("form_only") or [])] if isinstance(sk, dict) else []
 
@@ -85,14 +86,14 @@ def known_skill(profile: dict[str, Any], label: str) -> bool:
     return len(parts) > 1 and all(_skill_key(x) in have for x in parts)
 
 
-FORM_ONLY_LINE = "ALSO USES (working knowledge, kept off the resume): {}. These ARE skills he has: answer Yes / tick them / rate Intermediate (6-7 of 10), never No, 0 or Beginner; never call them core or expert skills."
+FORM_ONLY_LINE = "ALSO USES (working knowledge, kept off the resume): {}. These ARE skills they have: answer Yes / tick them / rate Intermediate (6-7 of 10), never No, 0 or Beginner; never call them core or expert skills."
 
 
 def compact_profile(profile: dict[str, Any]) -> str:
     p, j, e = profile["personal"], profile["job_preferences"], profile.get("education", [])
     lines = [f"Name: {p.get('full_name')}; email {p.get('email')}; phone {p.get('phone_country_code')} {p.get('phone')}; {p.get('city')}, {p.get('state')}, {p.get('country')}",
              f"Experience: {j.get('total_experience_years')} years full-time; {j.get('relevant_experience')}",
-             f"Current CTC {j.get('current_ctc_lpa', '0')} LPA (not employed now: for current / last / ending salary enter 1, never 0: portals reject 0 as an invalid value); Expected CTC {j.get('expected_ctc_lpa')} LPA; notice {j.get('notice_period')}; relocate {j.get('willing_to_relocate')}; work authorization India: {j.get('authorized_to_work_in_india')}"]
+             person.rules(profile)]
     for x in e:
         lines.append(f"Education: {x.get('degree')} {x.get('field')}, {x.get('institution')}, {x.get('end_year')}, "
                      + (f"CGPA {x.get('cgpa')}" if x.get("cgpa") else "") + (f" {x.get('percentage')}%" if x.get("percentage") else ""))
@@ -104,16 +105,16 @@ def compact_profile(profile: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-AI_SYSTEM = ("You fill job application form fields for a fresher candidate. Use ONLY the candidate facts given; never invent employers, degrees, numbers or links.\n"
+AI_SYSTEM = ("You fill job application form fields for a job candidate. Use ONLY the candidate facts given; never invent employers, degrees, numbers or links.\n"
              "For each field return its id and value. For choice fields the value must be EXACTLY one of the given options. For numbers give only the number. "
              "Every field has 'expects' (the exact format it accepts: digits, date format, length, unit) and sometimes 'error' (what the page said about the previous value, or 'problem'): obey them literally. "
              "Keep text answers short (1-3 sentences) unless the question is an essay (then 4-6 specific, honest, first-person sentences).\n"
              "If a needed fact is not in the candidate data and cannot be sensibly inferred, return value \"\" and needs_review true. "
              "Years of experience with a specific skill: count project and internship use; 0 only when there is truly none.\n"
-             "SELF-RATINGS / PROFICIENCY (the owner's instruction: present him at his best): any 'rate yourself', skill level or confidence question gets a confident, "
-             "favourable answer: on /10 give 8 for his core stack (Python, AI/ML, data, backend, problem solving, DSA) and 7 for any other skill on the resume or that he "
-             "has used, never below 6 for a skill the resume mentions; on /5 give 4; on level lists pick Advanced for the core stack, Intermediate otherwise, never "
-             "Beginner/lowest for a skill he lists. Answer optional fields too when the facts allow, and make free-text answers strong and specific from his real "
+             "SELF-RATINGS / PROFICIENCY (the candidate's instruction: present them at their best): any 'rate yourself', skill level or confidence question gets a confident, "
+             "favourable answer: on /10 give 8 for the MAIN SKILLS in the facts and 7 for any other skill on the resume or that they "
+             "has used, never below 6 for a skill the resume mentions; on /5 give 4; on level lists pick Advanced for the main skills, Intermediate otherwise, never "
+             "Beginner/lowest for a skill they list. Answer optional fields too when the facts allow, and make free-text answers strong and specific from their real "
              "projects and skills. The limit is invention: never make up employers, degrees, dates, years of employment, certifications, numbers, links or legal answers. "
              "Identity documents and licences (passport, driving licence, visa, security clearance) that are NOT in the facts: return \"\" with needs_review true, never Yes.\n"
              "Return JSON {\"r\":[{\"id\":\"...\",\"value\":\"...\",\"needs_review\":false}]}.")

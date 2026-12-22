@@ -1,4 +1,4 @@
-// FresherPilot Autofill: scans the application form in this frame, asks the local app for
+// JobKite Autofill: scans the application form in this frame, asks the local app for
 // answers, and fills them in. It never clicks Submit; the user reviews and submits.
 (() => {
   if (window.__jobFinderFill) return; // already injected in this frame
@@ -24,7 +24,12 @@
         resolve(res.data);
       })
     );
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Chrome slows a hidden tab's timers to one per second (later one per minute): a 5 s fill took over 2 minutes while you used another window
+  // (PTC, Dec 22). The extension's background is not slowed, so a hidden tab waits there; its own timer stays as the fallback.
+  const sleep = (ms) => new Promise((r) => {
+    setTimeout(r, ms);
+    if (document.hidden) { try { chrome.runtime.sendMessage({ type: "jf-sleep", ms }, () => { void chrome.runtime.lastError; r(); }); } catch { /* reloaded: the timer above */ } }
+  });
 
   // Many ATS forms (Workday parts, SuccessFactors, web-component sites) put fields inside shadow roots,
   // which document.querySelectorAll can't see. These helpers search the page and every open shadow root.
@@ -257,6 +262,19 @@
     return (index === 0 && (!opt.value || /select|choose|--|please/i.test(opt.textContent))) || !clean(opt.textContent);
   }
 
+  // What the open form already shows ([question, value]): the answer engine needs it to know WHICH school / job a question is about (LinkedIn asks for a
+  // missing degree one school at a time; Dec 22 PTC: a 10th-class school got "Bachelor of Science" and "I currently attend").
+  function filledNow() {
+    const out = [], box = [...document.querySelectorAll("dialog[open]")].pop() || document;
+    for (const el of box.querySelectorAll("input,select,textarea")) {
+      if (out.length >= 40) break;
+      if (/^(hidden|password|file|radio|checkbox|submit|button)$/i.test(el.type || "") || !isVisible(el)) continue;
+      const v = el.tagName === "SELECT" ? (el.selectedIndex > 0 ? clean(el.options[el.selectedIndex].textContent) : "") : clean(el.value);
+      if (v) out.push([clean(labelFor(el) || el.getAttribute("aria-label")).slice(0, 80), v.slice(0, 120)]);
+    }
+    return out;
+  }
+
   let alreadyFilled = 0; // fields skipped because they already have a value (tick "replace" to refill)
   // What empty custom dropdowns show instead of a value.
   const PLACEHOLDER = /^(select|choose|pick|please (select|choose)|--|—|none selected|start typing|type to search|search)\b|\.\.\.$|…$/i;
@@ -440,13 +458,13 @@
   const sameText = (a, b) => clean(String(a)).toLowerCase().replace(/[\s()\-+]/g, "") === clean(String(b)).toLowerCase().replace(/[\s()\-+]/g, "");
   async function setAndVerify(el, value) {
     setNativeValue(el, value);
-    await new Promise((r) => setTimeout(r, 60));
+    await sleep(60);
     if (el.isContentEditable || !("value" in el)) return sameText(textOf(el), value) || clean(textOf(el)).length >= Math.min(clean(value).length, 20);  // read back (chat boxes)
     if (sameText(el.value, value) || (el.type === "number" && Number(el.value) === Number(value))) return true;
     // second technique: select the text and let the browser insert it like a user would (fires every native event)
     try {
       el.focus(); el.select && el.select();
-      if (document.execCommand("insertText", false, String(value))) await new Promise((r) => setTimeout(r, 60));
+      if (document.execCommand("insertText", false, String(value))) await sleep(60);
     } catch { /* ignore */ }
     if (sameText(el.value, value)) return true;
     // input masks / formatters (phone, dates) rewrite the value: accept when the digits agree
@@ -603,7 +621,7 @@
     if (!box) return;
     box.style.outline = ok ? FILLED : REVIEW;
     box.style.outlineOffset = "2px";
-    box.title = ok ? "Filled by FresherPilot: please check" : `FresherPilot: needs your answer${note ? ` (${note})` : ""}`;
+    box.title = ok ? "Filled by JobKite: please check" : `JobKite: needs your answer${note ? ` (${note})` : ""}`;
   }
 
   async function apply(entry, value) {
@@ -639,10 +657,10 @@
         const text = (el.getAttribute("role") ? textOf(el) || el.getAttribute("aria-label") : optionLabel(el)).toLowerCase();
         if (wanted.includes(clean(text)) && !isChecked(el)) {
           el.click();
-          await new Promise((r) => setTimeout(r, 60));
+          await sleep(60);
           if (!isChecked(el)) {   // styled radios: the click lands on the label
             const lab = el.labels && el.labels[0];
-            if (lab) { lab.click(); await new Promise((r) => setTimeout(r, 60)); }
+            if (lab) { lab.click(); await sleep(60); }
           }
           any = isChecked(el) || any;   // read back: counted only when the option really is selected
         } else if (wanted.includes(clean(text))) any = true;
@@ -712,7 +730,7 @@
     let res;
     try {
       res = await send({ type: "jf-autofill", payload: { url: location.href, title: `${document.title} | ${textOf(qsa("h1")[0])}`.slice(0, 300),
-                                                         page_text: textOf(document.body).slice(0, 12000), fields, repair: true } });
+                                                         page_text: textOf(document.body).slice(0, 12000), fields, repair: true, filled: filledNow() } });
     } catch { return 0; }
     let n = 0;
     for (const a of res.answers || []) {
@@ -753,7 +771,7 @@
         ? send({
             type: "jf-autofill",
             payload: { url: location.href, title: `${document.title} | ${textOf(qsa("h1")[0])}`.slice(0, 300),
-                       page_text: textOf(document.body).slice(0, 12000), fields: askFields },
+                       page_text: textOf(document.body).slice(0, 12000), fields: askFields, filled: filledNow() },
           })
         : Promise.resolve(null);
       answersPromise.catch(() => {});
@@ -802,7 +820,7 @@
         }
         mark(entry, ok && !a.needs_review, a.value ? "please check this answer" : "no answer in your profile");
       }
-      toast(`FresherPilot filled ${summary.filled + summary.files} field(s). ${summary.review} need your review (orange outline). Nothing was submitted.`);
+      toast(`JobKite filled ${summary.filled + summary.files} field(s). ${summary.review} need your review (orange outline). Nothing was submitted.`);
     } catch (e) {
       summary.error = String(e.message || e);
     }

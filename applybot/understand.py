@@ -23,7 +23,14 @@ async (maxMs) => {
   const busySel = '[aria-busy=true],[class*=spinner i],[class*=loading i],[class*=loader i],[class*=skeleton i],[role=progressbar],[data-automation-id*=progress i],[data-automation-id*=loading i]';
   const visible = (e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 4 && r.height > 4 && c.visibility !== 'hidden' && c.display !== 'none' && +c.opacity > 0.05; };
   let lastMut = Date.now();
-  const mo = new MutationObserver(() => { lastMut = Date.now(); });
+  // the spinner's own animation is not "the page is changing" (Oracle, Dec 22: 12 waits of 10 s on ready pages = 2 of 8 minutes)
+  const own = (n) => { const e = n.nodeType === 1 ? n : n.parentElement; return !!(e && e.closest && e.closest(busySel) && !e.closest(busySel).querySelector('input,select,textarea,button')); };
+  let lastBig = Date.now();   // something was ADDED or removed or a text changed (not only a class / style)
+  const mo = new MutationObserver((recs) => {
+    const real = recs.filter((m) => !own(m.target));
+    if (real.length) lastMut = Date.now();
+    if (real.some((m) => m.type !== 'attributes')) lastBig = Date.now();
+  });
   mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
   let why = 'ok';
   while (Date.now() - t0 < maxMs) {
@@ -32,7 +39,7 @@ async (maxMs) => {
     if (document.readyState === 'complete' && !busy && quiet) { mo.disconnect(); return 'ready'; }
     // A "spinner" element that stays on screen while the page itself has stopped changing is a permanent widget (Workday keeps several in
     // every page): after 3.5 s of a quiet DOM with real controls present the page is ready. Waiting out the full limit cost ~10 s per step.
-    if (document.readyState === 'complete' && busy && Date.now() - lastMut > 1200 && Date.now() - t0 > 3500 &&
+    if (document.readyState === 'complete' && busy && ((Date.now() - lastMut > 1200 && Date.now() - t0 > 3500) || (Date.now() - lastBig > 3000 && Date.now() - t0 > 4000)) &&
         document.querySelectorAll('input:not([type=hidden]),select,textarea,button,[role=button],a[href]').length > 3) { mo.disconnect(); return 'ready'; }
     why = document.readyState !== 'complete' ? 'loading' : busy ? 'spinner' : 'changing';
     await new Promise((r) => setTimeout(r, 150));

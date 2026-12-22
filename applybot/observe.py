@@ -57,9 +57,25 @@ def tree(page, timeout: int = 10000) -> str:
         r = page._sync(page._impl_obj._channel.send("snapshotForAI", None, {"timeout": timeout}))
     except Exception:  # noqa: BLE001
         return ""
-    if isinstance(r, dict):
-        return str(r.get("full") or "")
-    return str(r or "")
+    out = str(r.get("full") or "") if isinstance(r, dict) else str(r or "")
+    for v in _secrets(page):   # a typed password is plain text in the tree: it must never reach a model, a log or the memory (Dec 22)
+        out = out.replace(v, PW_MASK).replace(v.replace("'", "''"), PW_MASK)
+    return out
+
+
+PW_MASK = "(password: set by the system)"
+
+
+def _secrets(page) -> list[str]:
+    """What the page's password boxes hold right now (all frames)."""
+    got: list[str] = []
+    for fr in page.frames:
+        try:
+            got += fr.evaluate("() => { const o = []; const w = (r) => { r.querySelectorAll('input[type=password]').forEach(e => e.value && o.push(e.value)); "
+                               "r.querySelectorAll('*').forEach(e => e.shadowRoot && w(e.shadowRoot)); }; w(document); return o; }")
+        except Exception:  # noqa: BLE001 — a frame that is just loading
+            continue
+    return sorted({v for v in got if len(v) >= 4}, key=len, reverse=True)
 
 
 def _unquote(body: str) -> str:
@@ -196,9 +212,16 @@ _ENRICH_JS = """e => {
   const cont = e.closest && e.closest('[data-automation-id=multiSelectContainer],[class*=multi i][class*=select i],[class*=tag-input i],[class*=chips i],[class*=token i]');
   if (cont) chips = [...cont.querySelectorAll('[data-automation-id=selectedItem],[class*=chip i]:not(input),[class*=tag i]:not(input):not([class*=input i]),[class*=token i]:not(input)')]
       .map(x => (x.innerText || '').replace(/\\s+/g, ' ').trim()).filter(x => x && x.length < 120).slice(0, 12);
+  // react-select (every Greenhouse form) draws a single choice BESIDE its input, which stays empty: filled lists were reported as empty for good
+  let sv = '';
+  if (tag === 'input' && !e.value && t !== 'checkbox' && t !== 'radio') for (let x = e.parentElement, i = 0; x && i < 5 && !sv; x = x.parentElement, i++) {
+    if (x.querySelectorAll('input:not([type=hidden]):not([aria-hidden=true]),select,textarea').length > 1) break;
+    const v = [...x.querySelectorAll('[class*="single-value" i],[class*="singleValue" i]')].find(d => (d.innerText || '').trim());
+    if (v) sv = v.innerText.replace(/\\s+/g, ' ').trim().slice(0, 160); }
+  const grp = t === 'checkbox' ? (e.name || (/\\[\\]/.test(e.id) ? e.id.split('[]')[0] : '')) : '';
   const multi = !!(e.multiple || (e.closest && e.closest('[data-automation-id=multiSelectContainer]')));
   return {tag, type: t, req, inv, err: err.trim().slice(0, 160), ro, ph: (e.getAttribute('placeholder') || '').slice(0, 60),
-          wd: e.getAttribute('data-automation-id') || '', multi, max: e.maxLength > 0 && e.maxLength < 1000 ? e.maxLength : 0, q, chips,
+          wd: e.getAttribute('data-automation-id') || '', multi, max: e.maxLength > 0 && e.maxLength < 1000 ? e.maxLength : 0, q, chips, sv, grp, hid: !!(e.closest && e.closest('[aria-hidden=true]')),
           ce: e.isContentEditable ? (e.innerText || '').trim().slice(0, 200) : null};
 }"""
 
@@ -222,6 +245,8 @@ def enrich(page, nodes: list[Node], limit: int = 300) -> None:   # Workday My Ex
             nd.extra["req"] = True
         if nd.extra.get("chips") and not nd.value:   # a search list's choice is its chips
             nd.value = "; ".join(nd.extra["chips"])[:160]
+        if nd.extra.get("sv") and not nd.value:
+            nd.value = str(nd.extra["sv"])
         if nd.extra.get("ce") and not nd.value:   # a rich-text box (contenteditable) holds its text as children, not as a value: our own
             nd.value = str(nd.extra["ce"])[:200]   # 'required field empty' gate refused Submit 5 times on a filled one (form lab)
 
@@ -512,7 +537,7 @@ def empty_required(nodes: list[Node]) -> list[Node]:
                     a in x.attrs for x in pills for a in ("pressed", "checked", "selected")):
                 out.append(n)
             continue
-        if n.role not in FILLABLE or not n.extra.get("req") or n.extra.get("ro") or "disabled" in n.attrs:
+        if n.role not in FILLABLE or n.extra.get("hid") or not n.extra.get("req") or n.extra.get("ro") or "disabled" in n.attrs:
             continue
         if n.role == "radio":
             g = n.parent
@@ -524,7 +549,12 @@ def empty_required(nodes: list[Node]) -> list[Node]:
                 out.append(n)
             continue
         if n.role in ("checkbox", "switch"):
-            if "checked" not in n.attrs:
+            grp = n.extra.get("grp")
+            mates = [x for x in nodes if grp and x.role == "checkbox" and x.extra.get("grp") == grp]
+            if len(mates) > 1:   # "select all that apply": every box carries `required`, ONE tick answers the question (Greenhouse)
+                if n is mates[0] and not any("checked" in x.attrs for x in mates):
+                    out.append(n)
+            elif "checked" not in n.attrs:
                 out.append(n)
             continue
         if n.extra.get("type") == "file":

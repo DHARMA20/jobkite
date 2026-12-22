@@ -1,0 +1,12 @@
+# JobKite Cloud: job alerts that keep running while the laptop is off. `python cloud/deploy.py` copies this to wrangler.toml and fills in the database id.
+name = "jobkite-alerts"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[triggers]
+crons = ["* * * * *"]   # every minute: one source step + one AI step
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jobkite"
+database_id = ""

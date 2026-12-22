@@ -11,9 +11,10 @@ step(run, snap) -> None (did something: look at the page again) | (status, detai
 from __future__ import annotations
 
 import re
+import time
 from typing import Any
 
-from . import actions as act
+from . import person, actions as act
 from .answers import match_option, resolve
 from .classify import FINAL, NEXT
 from .snap import locate, snapshot
@@ -21,8 +22,6 @@ from .snap import locate, snapshot
 MAX_WORK = 3          # work-history entries typed (the most recent ones)
 # Skills typed into a Workday "Type to Add Skills" box, in this order; only the ones the resume really mentions (Run._supported), at most MAX_SKILLS.
 # Nov 24 Genpact: the box was required, left to the AI, and its "Python" was refused by the strict one-row matcher (several Python rows) -> 10 min loop.
-CORE_SKILLS = ["Python", "Machine Learning", "SQL", "Deep Learning", "FastAPI", "PyTorch", "TensorFlow", "Natural Language Processing",
-               "Pandas", "NumPy", "Scikit-learn", "Docker", "Git", "Flask", "Data Analysis"]
 MAX_SKILLS = 5
 _SKILL_BOX = re.compile(r"skill", re.I)
 _STEP_WORDS = re.compile(r"my information|my experience|application questions|voluntary disclosures|self[- ]identify|review", re.I)
@@ -285,32 +284,62 @@ def _fill_links(run, snap: dict) -> int:
 
 
 # ------------------------------------------------------------------ the page
+CODE_FILL_S = 75   # the code step on one page, all fields together
+
+
 def _generic(run, snap: dict, skip: set[str]) -> int:
     """Every other field: the answer bank (no AI). Dropdown options are read first so the answer is a real row."""
     fields = [f for f in snap["fields"] if f["id"] not in skip and f.get("name") not in ("skills--skills",)]
+    t0 = time.time()
+    empty_reads = 0
     for f in fields:
+        if empty_reads >= 3 or time.time() - t0 > CODE_FILL_S / 2:
+            break
         if f["kind"] == "combo" and not f["value"] and not f["options"] and f["required"]:
             try:
                 if not act._wd_multi(locate(snap, f["id"])):
                     f["options"] = act.read_combo_options(run.page, locate(snap, f["id"]))
+                    empty_reads = 0 if f["options"] else empty_reads + 1
             except Exception:  # noqa: BLE001
                 pass
     try:
         ans = resolve(fields, run.profile, run.job, lambda *_a, **_k: None)   # no AI here: what the bank does not know is left for the AI page
     except Exception:  # noqa: BLE001
         return 0
-    n = 0
-    for f in fields:
-        a = ans.get(f["id"])
-        if not a or not a.get("value") or f.get("disabled") or f.get("readonly"):
-            continue
-        try:
-            if f["kind"] in ("text", "email", "tel", "number", "date", "textarea", "code"):
-                n += bool(_set_text(run, snap, f, str(a["value"])))
-            elif act.apply_answer(run.page, snap, f, a):
-                n += 1
-        except Exception:  # noqa: BLE001
-            continue
+    n, missed = 0, 0
+    act.BUDGET_S = 12
+    try:
+        for f in fields:
+            a = ans.get(f["id"])
+            if not a or not a.get("value") or f.get("disabled") or f.get("readonly"):
+                continue
+            if time.time() - t0 > CODE_FILL_S:
+                run.log(f"code fill: {CODE_FILL_S} s used, the AI takes the rest of the page")
+                break
+            if f["kind"] == "combo" and missed >= 3:
+                continue   # three dropdowns in a row refused: this portal's lists need the page to be looked at (the AI step)
+            failed = run.__dict__.setdefault("_code_failed", set())
+            fkey = re.sub(r"\W+", " ", str(f.get("label") or "")).strip().lower()[:80]
+            if fkey and fkey in failed:
+                continue   # the code could not set this question on an earlier look: no second 12 s on it, the AI step has it
+            t1 = time.time()
+            ok = False
+            try:
+                if f["kind"] in ("text", "email", "tel", "number", "date", "textarea", "code"):
+                    ok = bool(_set_text(run, snap, f, str(a["value"])))
+                else:
+                    ok = bool(act.apply_answer(run.page, snap, f, a))
+            except Exception:  # noqa: BLE001
+                pass
+            n += ok
+            if not ok and fkey and time.time() - t1 > 3:
+                failed.add(fkey)
+            if f["kind"] == "combo":
+                missed = 0 if ok else missed + 1
+            if time.time() - t1 > 3 or (f["kind"] == "combo" and not ok):   # a line per slow field: a quiet run looks hung and was killed
+                run.log(f"code fill '{f['label'][:40]}': {'set' if ok else 'left for the AI'} ({time.time() - t1:.0f} s)")
+    finally:
+        act.BUDGET_S = act.FIELD_BUDGET_S
     return n
 
 
@@ -428,7 +457,7 @@ def _fill_skills(run, snap: dict) -> tuple[set[str], int]:
         loc = locate(snap, f["id"])
         if not f.get("required") or not act._wd_multi(loc) or act.selected_items(loc):
             continue   # optional (skipped for speed), not a search box, or it already holds skills
-        want = [s for s in CORE_SKILLS if run._supported(s)][:MAX_SKILLS]
+        want = [s for s in person.main_skills(run.profile) if run._supported(s)][:MAX_SKILLS]
         got = [s for s in want if act.wd_add_skill(run.page, loc, s)]
         added += len(got)
         run.log(f"workday skills: added {got}" + (f", not found in the list: {[s for s in want if s not in got]}" if len(got) < len(want) else ""))

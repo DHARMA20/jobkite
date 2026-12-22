@@ -65,8 +65,8 @@ HOW TO WORK:
 - An OPTIONAL field (no 'required') that failed once is SKIPPED: leave it empty and move on. Never spend a second try or a turn on an optional field; never let it stop you from pressing Next / Submit.
 - Errors ([INVALID ...] or alerts): fix exactly what they say, then press Next/Submit again in the SAME turn. Many forms refresh their error messages only when the button is pressed, so an old error can still be showing after you fixed the field: if the field now holds a value, press the button.
 - Make each turn count: fill EVERY empty field you can answer on the page in this one turn, then end with the click that moves on. Do not do one field per turn.
-- Dropdowns / lists / search boxes: use fill with the answer (the system opens the list, searches, scrolls and picks the matching row; long lists included). Do NOT open and scroll lists yourself unless fill failed twice for that field; then click the option ref you see.
-- Skills / tags boxes: in ONE turn add at most 5 of the candidate's core skills (Python, Machine Learning, SQL, Deep Learning, FastAPI... only ones in FACTS), one fill per skill on the same ref. A skill the list does not offer is skipped. Never spend a second turn on a skills box.
+- Dropdowns / lists / search boxes: use fill with the answer (the system opens the list, searches, scrolls and picks the matching row; long lists included). Do NOT open and scroll lists yourself unless fill failed twice for that field; then click the option ref you see. If a salary, degree, or option dropdown fails because the format differs (e.g. '4 LPA' vs monthly '31,000 - 40,000', or 'B.E.' vs 'Bachelor'), pick directly from the 'rows offered' in LAST ACTIONS or click the dropdown to read its rows.
+- Skills / tags boxes: in ONE turn add at most 5 of the candidate's MAIN SKILLS (FACTS), one fill per skill on the same ref. A skill the list does not offer is skipped. Never spend a second turn on a skills box.
 - Repeatable sections (work experience, education...): the page marks them "block 1 of N". Block k gets FACTS entry k (most recent first), every field of it (title, company, from/to month + year). Fill ALL fields of the existing blocks first; click 'Add ...' only when every block is filled AND there are fewer blocks than entries in FACTS (one Add per turn). Never more blocks than entries. Dates come only from FACTS. Delete/Remove only to undo something wrong.
 - Education sections: enter the college degree(s) only (B.E./B.Tech, Master's...); school rows (Class XII / X, HSC / SSC) only when the form asks for school specifically or the degree list offers High School as a required separate entry.
 - A form that only asks to "join our talent community", subscribe to job alerts or create a general profile is NOT the application: do not submit it; find this job's Apply.
@@ -80,8 +80,8 @@ FACT RULES:
 - Facts only: never invent employers, schools, dates, numbers, links, IDs, certificates or legal answers. The job's own city/company are not facts about the candidate.
 - Choices must MEAN the fact (Bengaluru = Bangalore, B.E. = Bachelor of Engineering); a merely similar row is wrong (Kerala is not Karnataka). No row means it: a required field takes 'Other' if offered, else ask_owner; an optional one stays empty.
 - A field marked `profile answer: "..."` already has the vetted answer from the candidate's profile: use exactly it (only change its FORM to fit the field: date format, option wording). Dates for the future (start / availability) are never in the past: today + 14 days unless a profile answer says otherwise.
-- Defaults (never ask for these): current employer/title = most recent work entry, else "Fresher"; current salary = 1 (portals refuse 0), expected salary from FACTS; years of professional experience with a tool = 0 (if 0 is refused, 1); "how did you hear" = Company website / Job board; notice period / start date from FACTS; marketing opt-ins (newsletters, job alerts, SMS, talent community) = No; open to on-site / hybrid / remote work, shifts, travel = Yes (he takes any work mode); preferred interview time / slot = a weekday at 11:00 (any time suits him); preferred interview mode = Online; consents to privacy / terms / "information is true" = tick; diversity questions = the FACTS answers; self-ratings: confident (8/10 core stack Python/AI/ML/data/backend, 7/10 other resume skills).
-- A required free-text question with no fact: 2-4 honest, specific sentences from his real projects and skills."""
+- Defaults (never ask for these): salary, notice period, level, shifts, travel, relocation, bond, work mode, declarations and self-ratings = ABOUT THIS PERSON in FACTS (what it marks NOT STATED is ask_owner when required, else left empty); years of professional experience with a tool = what the work history shows (0 when none; if 0 is refused, 1); "how did you hear" = Company website / Job board; start date from the notice period; marketing opt-ins (newsletters, job alerts, SMS, talent community) = No; preferred interview time / slot = a weekday at 11:00; preferred interview mode = Online; consents to privacy / terms / "information is true" = tick; diversity questions = the FACTS answers.
+- A required free-text question with no fact: 2-4 honest, specific sentences from their real projects and skills."""
 
 
 def _required(nd, label: str = "") -> bool:
@@ -115,6 +115,7 @@ class Agent:
         self.code_filled: set[str] = set()
         self.tier_used = 0
         self.asked: list[str] = []
+        self.late_looks = 0
         self.forward_n = 0                         # Save / Next / Continue / Submit clicks so far (an error still shown after one is a real refusal)
         self.fill_at: dict[str, int] = {}          # question -> forward_n when it was last filled
         self.filled: dict[str, tuple] = {}         # question -> (value asked, what the field showed after it): the same fill is not run again
@@ -136,6 +137,15 @@ class Agent:
         if not nodes:
             page.wait_for_timeout(1500)
             return None
+        if self._drew_late(snap, nodes) and self.late_looks < 3:
+            # EY, Dec 22: the page was read while it said "Loading..."; its sign-in form drew a second later, so the AI got a login page the
+            # sign-in code never saw and asked the owner for a password
+            self.late_looks += 1
+            run.log("the page drew its form after it was read: reading it again")
+            page.wait_for_timeout(700)
+            return None
+        from . import proof
+        proof.note_look(run, [n.name for n in nodes if n.role == "button" and n.name])
         # 2. CODE: what the profile answers for sure, once per page structure (never clicks forward)
         if kind == "form":
             pkey = self._page_struct(snap)
@@ -157,6 +167,16 @@ class Agent:
                     self.results.append(f"the system filled known answers from the profile in {time.time() - t0:.0f} s"
                                         + (": " + "; ".join(filled[:12]) if filled else ""))
                     nodes = n2
+        if kind == "job_detail" and self.turns <= 2 and not self.__dict__.get("_opened"):
+            nd = self._one_apply(nodes)
+            if nd is not None and run._same_job(snap):   # nothing to think about: one Apply control on this job's own page (saves an AI call of 2-10 s)
+                self._opened = True
+                r = tools.click(run, nd.ref, nd.name or "", [])
+                run.log(f"one Apply control on the job page: pressed by code -> {'ok' if r.get('ok') else 'FAILED'}")
+                if r.get("final"):
+                    return r["final"]
+                self.results.append(f"the system pressed '{nd.name}' -> {'OK' if r.get('ok') else 'FAILED'}: {r.get('detail', '')[:200]}")
+                return None
         # 1. OBSERVE: what changed, stall detection, tier
         sig = observe.signature(nodes, page.url)
         if self.prev_nodes:
@@ -226,6 +246,31 @@ class Agent:
     _FORWARD = re.compile(r"\b(save|next|continue|submit|apply|send|review|proceed|finish)\b", re.I)
     _MONEY_Q = re.compile(r"salary|ctc|compensation|\bpay\b|amount|stipend|lpa|lakh|budget|income|package|expected|current", re.I)
 
+    def _full_name_beside_surname(self, nd, value: str, nodes: list) -> bool:
+        """'Name' + 'Surname' on one form: the code had put the first name in, the model replaced it with the full name (form lab, Dec 9 and 22)."""
+        pers = (self.run.profile or {}).get("personal") or {}
+        first, last = str(pers.get("first_name") or "").lower(), str(pers.get("last_name") or "").lower()
+        v = str(value or "").lower().split()
+        return bool(first and last and re.fullmatch(r"\W*name\W*", nd.name or "", re.I) and v and first in v and last in v and (nd.value or "").strip().lower() == first
+                    and any(n is not nd and re.match(r"\W*(surname|last name|family name)\b", n.name or "", re.I) for n in nodes if n.role == "textbox"))
+
+    _HOME_Q = re.compile(r"^\W*(your |current |present |home |candidate )*(location|city|town)( ?\(city\)|,? ?(city|state|country))*\W*$|current(ly)? (location|city|residing|based|living)|where (do|are) you (live|living|based|located)|"
+                         r"city of residence|residential city", re.I)
+
+    def _other_city(self, question: str, v: str) -> bool:
+        """"Location (City)" asks where the candidate LIVES. His preferred job cities are facts too, so 'Bengaluru' passed for a Bengaluru job
+        (Databricks, Dec 22) although he lives in Pune. True = the value names one of his other cities instead of his own."""
+        if not self._HOME_Q.search(re.sub(r"\s+", " ", question or "").strip()) or re.search(r"prefer|relocat|office|job location|work location|interview", question or "", re.I):
+            return False
+        prof = self.run.profile or {}
+        home = str((prof.get("personal") or {}).get("city") or "").lower()
+        low = v.lower()
+        if not home or home in low:
+            return False
+        names = {"bengaluru", "bangalore", "mumbai", "bombay", "hyderabad", "chennai", "delhi", "gurgaon", "gurugram", "noida", "kolkata", "ahmedabad", "surat", "pune"}
+        names |= {str(c).lower() for c in re.findall(r"[A-Za-z]{4,}", str((prof.get("job_preferences") or {}).get("preferred_locations") or ""))}
+        return any(re.search(rf"\b{re.escape(n)}\b", low) for n in names - {"remote", "india", "anywhere"})
+
     def _fact_ok(self, question: str, value: str) -> bool:
         """A short answer to a question about the candidate's own facts must be in those facts (words, or the digits for numbers).
         ANY answer holding a long number (7+ digits: a phone, an ID) must be one of the facts' numbers, whatever the question says
@@ -242,6 +287,10 @@ class Agent:
                 self._fact_ok("city", "x")   # builds the facts text
             nums = set(re.findall(r"\d{5,}", re.sub(r"[\s()+-]", "", getattr(self, "_facts_lc", ""))))
             return any(dg.endswith(n) or n.endswith(dg) for n in nums)
+        if self._other_city(question, v):
+            return False
+        if tools._OTHER.match(v) and re.search(r"school|university|college|institut|discipline|field of study|major", question or "", re.I):
+            return True   # "Other" claims nothing about him: it is the list's own row for a college it does not know
         if not v or len(v) > 80 or not self._FACT_Q.search(question or "") or v.lower() in ("fresher", "n/a", "na", "none", "not applicable", "nil", "-"):
             return True
         if re.match(r"^(yes|no)\b", v, re.I):   # a Yes / No choice ("Yes - I hold citizenship") is an answer, not a personal fact to look up
@@ -255,6 +304,10 @@ class Agent:
             except Exception:  # noqa: BLE001
                 return True   # no facts to compare with: the prompt's own rule stands
         facts = self._facts_lc
+        from . import choose
+        flat = choose.plain_place(v)   # the list's own spelling: "State of Mah\u0101r\u0101shtra" is his state
+        if len(flat) >= 4 and re.search(rf"\b{re.escape(flat)}\b", choose.norm(facts)):
+            return True
         digits = re.sub(r"\D", "", v)
         if len(digits) >= 5:   # a number (pincode, phone, id): its digits must be one of the facts' numbers ("+91 ..." prefixes allowed)
             nums = set(re.findall(r"\d{5,}", re.sub(r"[\s()+-]", "", facts)))
@@ -263,7 +316,7 @@ class Agent:
             return all(w in facts for w in re.findall(r"[a-z0-9]{3,}", x.lower()))
         if has(v):
             return True
-        try:   # another written form of a fact (Aurangabad = Chhatrapati Sambhajinagar, Bengaluru = Bangalore) is the same fact
+        try:   # another written form of a fact (Allahabad = Prayagraj, Bengaluru = Bangalore) is the same fact
             from .actions import value_variants
             return any(has(x) for x in value_variants(v))
         except Exception:  # noqa: BLE001
@@ -271,9 +324,9 @@ class Agent:
 
     _SCHOOL = re.compile(r"\b(xii|x|hsc|ssc|10th|12th|class|school|secondary|junior college|intermediate|matric)\b", re.I)
 
-    def _school_add(self, nd, nodes: list[observe.Node]) -> bool:
+    def _school_add(self, nd, nodes: list[observe.Node], label: str = "") -> bool:
         """True for an 'Add (another) education' click when the page already holds one education block per college degree of the candidate."""
-        name = f"{nd.name or ''} {nd.extra.get('q') or ''}"
+        name = f"{nd.name or ''} {nd.extra.get('q') or ''} {label or ''}"
         if not re.search(r"\beducation\b", name, re.I) or not re.search(r"\badd\b|^\s*education\s*$", name, re.I):
             return False
         edu = (self.run.profile or {}).get("education") or []
@@ -281,6 +334,21 @@ class Agent:
         blocks = sum(1 for n in nodes if n.role in observe.FILLABLE
                      and re.search(r"school|university|college|institution", f"{n.name} {n.extra.get('q') or ''}", re.I))
         return blocks >= max(1, len(degrees))
+
+    def _yes_no_conflict(self, question: str, chosen: str) -> str:
+        """The candidate's own standing answer ('Yes' / 'No') when the AI is about to give the opposite one, else ''. Streamline (Dec 22):
+        "Were you previously employed at ...?" was clicked Yes although the answer bank says No: clicks never went through the bank."""
+        c = re.match(r"\s*(yes|no)\b", chosen or "", re.I)
+        q = re.sub(r"\s+", " ", question or "").strip(" *")
+        if not c or len(q) < 8 or re.match(r"(yes|no)\b", q, re.I):
+            return ""
+        from .answerbank import bank_answer
+        try:
+            hit = bank_answer({"label": q, "type": "radio", "options": ["Yes", "No"], "required": True}, self.run.profile or {})
+        except Exception:  # noqa: BLE001
+            return ""
+        w = re.match(r"\s*(yes|no)\s*$", str(hit[0]) if hit else "", re.I)
+        return w.group(1).capitalize() if w and w.group(1).lower() != c.group(1).lower() else ""
 
     def _option_ok(self, nd, nodes: list[observe.Node]) -> bool:
         """A list row clicked by hand: its text must pass the facts check for the question of the list it belongs to (the open control)."""
@@ -317,6 +385,13 @@ class Agent:
             par = nodes[n.parent] if 0 <= n.parent < len(nodes) else None
             return bool(n.role == "button" and par is not None and par.role in ("group", "radiogroup") and re.match(r"^(yes|no)\b", n.name or "", re.I))
 
+        def _ref(a: dict) -> str:
+            return str(a.get("ref") or "").strip().strip("[]")
+
+        # "fill the list, then click the same list": the fill already chose the row; the click opens it again and the next turn picks another one
+        # (form lab 'nested', Dec 9 and 22: Information Technology became Computer Science)
+        filled = {_ref(a) for a in acts if a.get("tool") == "fill" and str(a.get("value") or "").strip()}
+        acts = [a for a in acts if not (a.get("tool") == "click" and _ref(a) in filled and (n := refs.get(_ref(a))) is not None and n.role in ("combobox", "listbox", "textbox"))]
         answers_first = [a for a in acts if _answer_click(a)]
         acts = [a for a in acts if not _answer_click(a)]
         changers = [a for a in acts if a.get("tool") in tools.CHANGES_PAGE]
@@ -339,15 +414,25 @@ class Agent:
                     txt = page.inner_text("body", timeout=3000)[:6000]
                 except Exception:  # noqa: BLE001
                     pass
-                from .classify import SUBMITTED
-                if SUBMITTED.search(txt):
+                from . import proof
+                if proof.find(txt) and not proof.still_asking(page):
                     return "applied", "Submitted (the page confirms it)"
+                if proof.form_gone(run):   # Submit was pressed and the form is gone: more looks at this page cannot prove more (Electronica, Dec 18: 11 minutes)
+                    return "needs_you", f"{proof.UNPROVEN}: check your mail for the company's reply"
                 self.results.append("done refused: the page does not say the application was received; look again")
                 continue
             if tool == "give_up":
                 return self._give_up(value)
             if tool == "ask_owner":
                 q = value.strip() or "a required question the facts do not answer"
+                if re.search(r"\b(resume|cv)\b", q, re.I) and re.search(r"upload|attach|file|path", q, re.I) and not re.search(r"link|url|drive|public", q, re.I):
+                    # Kyndryl, Dec 11: the run ended with "resume file required but no file path provided"; the system holds the file
+                    self.results.append("the system HAS the resume file: use the upload tool on the file button / box with value 'resume' (no path needed)")
+                    continue
+                if re.search(r"\bpass(word|code)\b", q, re.I) and self.late_looks < 6:
+                    self.late_looks += 1
+                    self.results.append("never ask for a password: the system signs in / creates the account by itself on the sign-in page")
+                    return None   # the page is read again: its sign-in form then goes to the sign-in code
                 if q in self.asked:   # asked before and answered: the answer is in the facts now
                     self.results.append(f"'{q[:60]}' was already answered by the owner: see FACTS (Saved answers)")
                     continue
@@ -364,9 +449,14 @@ class Agent:
                 # keep what enrich() learned (question, required, type...) for elements that are still there: refs are stable while an
                 # element lives. Without it the 2nd action of a batch saw no question and an unlabelled-box rule refused a real field.
                 learned = {n.ref: n.extra for n in nodes if n.ref and n.extra}
+                need_enrich = False
                 for n in cur_nodes:
                     if n.ref in learned:
                         n.extra = dict(learned[n.ref])
+                    elif n.role in observe.FILLABLE:
+                        need_enrich = True
+                if need_enrich:
+                    observe.enrich(page, cur_nodes)
                 if page.url != url0 or observe.dialog_open(cur_nodes) != dialog0:
                     self.results.append(f"stopped before '{tool} {ref}': the page changed under the batch (look at it again)")
                     break
@@ -381,6 +471,29 @@ class Agent:
                 # a box with NO question at all is never filled (what would the answer mean?): form lab traps page, the model put the first
                 # name into an unlabelled optional box. A required one stays allowed (the model may read its meaning from the page around it).
                 r = {"ok": False, "detail": "this box has no question (no label): an optional box without a question is left empty"}
+            elif tool == "fill" and nd.extra.get("type") == "password":
+                r = {"ok": bool(nd.value), "detail": "password boxes are filled by the system: leave them alone"}
+            elif tool == "click" and nd.role == "combobox" and nd.value and not observe.PLACEHOLDER.match(nd.value) and not nd.extra.get("multi") \
+                    and (ref, nd.value) not in self.__dict__.setdefault("_kept", set()):
+                self._kept.add((ref, nd.value))   # told once; a second click goes through
+                r = {"ok": True, "detail": f"not opened: this list already holds {nd.value[:50]!r}. Leave it and move on (an old error clears on Submit / Next); to CHANGE it use fill"}
+            elif tool == "click" and nd.role == "button" and not req_failed and _q_key(label or nd.name) in self.filled and not str(nd.extra.get("err") or "").strip() \
+                    and self.fill_at.get(_q_key(label or nd.name)) == self.forward_n and _q_key(label or nd.name) not in self.__dict__.setdefault("_kept_btn", set()):
+                # a dropdown drawn as a button (form lab "nested", Dec 22): right after a good fill the model clicked it "to pick the option", which
+                # reopened the list, lost the answer and cost 90 s
+                self._kept_btn.add(_q_key(label or nd.name))   # told once; a second click goes through
+                r = {"ok": True, "detail": f"not opened: it already holds {str(self.filled[_q_key(label or nd.name)][1])[:50]!r} from your fill. Leave it and move on; to CHANGE it use fill"}
+            elif tool in ("fill", "check", "click") and tools.in_alert_box(page, ref):
+                r = {"ok": False, "detail": "this belongs to a 'get job alerts / similar jobs' sign-up, NOT to the application: leave that whole box alone and press the "
+                                            "page's own Apply / I'm interested button"}
+                self.results.append(f"{tool} [{ref}]: {r['detail']}")
+                run.log(f"  {tool} \"{(nd.name or '')[:50]}\" [{ref}] -> skipped: a job-alert sign-up, not the application")
+                continue
+            elif (yn := self._yes_no_conflict(label, value) if tool == "fill" else
+                  self._yes_no_conflict(label, nd.name or nd.value or "") if tool in ("click", "check") and nd.role in ("radio", "button", "option", "switch") else ""):
+                r = {"ok": False, "detail": f"not done: the candidate's answer to this question is {yn}. Choose {yn}"}
+            elif tool == "fill" and self._full_name_beside_surname(nd, value, nodes):
+                r = {"ok": False, "detail": "this form has its own box for the surname: 'Name' takes the FIRST name only (it holds it already; leave it)"}
             elif tool == "fill" and not self._fact_ok(f"{nd.name} {label}", value):
                 # Dec 5 Ensemble: the model typed Postal Code "411030" with no pincode in the profile (the old runner's facts guard was never
                 # wired into the loop). A personal / factual answer must be the candidate's own.
@@ -407,6 +520,9 @@ class Agent:
                 if r.get("ok"):
                     try:
                         now = observe.by_ref(observe.parse(observe.tree(page))).get(ref)
+                        if now is not None and not now.value and now.role == "button" and r.get("detail", "").startswith("chose "):
+                            self.filled[_q_key(label or nd.name)] = (value, r["detail"][6:].strip("'"))
+                            self.fill_at[_q_key(label or nd.name)] = self.forward_n
                         if now is not None and now.value:
                             self.filled[_q_key(label or nd.name)] = (value, now.value)
                             self.fill_at[_q_key(label or nd.name)] = self.forward_n
@@ -414,7 +530,7 @@ class Agent:
                         pass
             elif tool == "check":
                 r = tools.check(run, ref, value)
-            elif tool == "click" and self._school_add(nd, cur_nodes):
+            elif tool == "click" and self._school_add(nd, cur_nodes, label):
                 # Dec 5 Ensemble: the model added Class XII / X blocks to a Workday education section that only needs the degree; the school
                 # "Field of Study" list had no "Science" row and the page then refused the step for good.
                 r = {"ok": False, "detail": "the education section already has a block for every college degree in FACTS: school rows (XII / X) are "
@@ -461,6 +577,13 @@ class Agent:
                 txt = ""
             if CLOSED.search(txt):
                 return "closed", f"The posting is closed: {w[:150]}"
+        if re.search(r"not (currently |actually )?(listed|available|found|exist)|does(n't| not) exist|no longer|no (matching|relevant)", w, re.I):
+            try:
+                txt = self.run.page.inner_text("body", timeout=3000)[:8000]
+            except Exception:  # noqa: BLE001
+                txt = ""
+            if _NO_JOBS.search(txt):   # Digile, Dec 22: the careers page itself says it has no such opening
+                return "closed", f"The company's site no longer lists this job: {w[:140]}"
         self.stalls = max(self.stalls + 1, 2)   # a stronger tier looks before anyone gives up
         self.last_sig = ""                       # (its next look must not count as one more stall)
         self.results.append(f"the previous model wanted to give up ({w[:100]}); look for a different approach")
@@ -505,6 +628,19 @@ class Agent:
                 n.extra["hint"] = "1" if re.search(r"current|present|last", q, re.I) else ""
 
     @staticmethod
+    def _one_apply(nodes: list):
+        """The page's only Apply control, or None (several, a dialog open, a disabled one: the AI looks)."""
+        if observe.dialog_open(nodes):
+            return None
+        hits = [n for n in nodes if n.ref and n.role in ("button", "link") and _ONE_APPLY.match((n.name or "").strip())]
+        return hits[0] if len(hits) == 1 else None
+
+    @staticmethod
+    def _drew_late(snap: dict, nodes: list) -> bool:
+        """The page reader found nothing to fill, but the browser's own view (read a moment later) has a form: the page was still drawing."""
+        return not snap.get("fields") and sum(1 for n in nodes if n.role in ("textbox", "combobox", "radio", "checkbox", "searchbox")) >= 2
+
+    @staticmethod
     def _page_struct(snap: dict) -> str:
         return re.sub(r"[?#].*$", "", snap.get("url", ""))[:100] + "|" + "|".join(sorted(f.get("label", "")[:20] for f in snap.get("fields", [])))[:400]
 
@@ -542,9 +678,8 @@ class Agent:
         return ["fast text", "careful text", "vision", "gemini"][t] if 0 <= t < 4 else "?"
 
     def _ladder(self) -> list[int]:
-        """Tier per stall count: 0 and 1 stall = the fast text model (it is told nothing changed), 2 = careful text, then vision twice, then
-        Gemini (if configured). Past the end = the owner."""
-        return [0, 0, 1] + ([2, 2] if self.vision_ok else [1]) + ([3] if self.gemini_ok else [])
+        """Tier per stall count: 0 = fast text, 1 stall = careful text, 2-3 = vision, then Gemini (if configured). Past the end = the owner."""
+        return [0, 1] + ([2, 2] if self.vision_ok else [1]) + ([3] if self.gemini_ok else [])
 
     def _tier(self):
         lad = self._ladder()
@@ -574,8 +709,13 @@ def _first(res) -> dict | None:
     return item if isinstance(item, dict) and isinstance(item.get("actions"), list) else None
 
 
+_ONE_APPLY = re.compile(r"^(apply|apply now|apply here|apply online|apply for (this |the )?(job|position|role)( now| online)?|apply to (this )?job|i'?m interested)$", re.I)
+_NO_JOBS = re.compile(r"(do not|don'?t) (currently )?have any (relevant |open |matching |current )?(opportunit|opening|position|vacanc|job)|no (open|current|matching|relevant) "
+                      r"(positions?|openings?|opportunities|vacancies|jobs?)( (found|available|match)| at (this|the) (time|moment)|\.)|0 (jobs|openings|results) found", re.I)
+
+
 def _text_call(system: str, user: str, strong: bool = False) -> tuple[dict | None, str]:
-    from fresherpilot.jobs import llm_filter
+    from jobkite.jobs import llm_filter
 
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     # Mock runs (Dec 5): with 20b / qwen as fallbacks the loop added skills one per turn, invented dates and over-added work blocks. The decider
@@ -583,7 +723,7 @@ def _text_call(system: str, user: str, strong: bool = False) -> tuple[dict | Non
     models = [m.strip() for m in os.getenv("APPLYBOT_AGENT_MODELS", "openai/gpt-oss-120b").split(",") if m.strip()]
     try:
         content, model = llm_filter._create(llm_filter._client(), msgs, schema=SCHEMA, name="apply_agent", models=models,
-                                            effort="medium" if strong else "low")
+                                            effort="medium" if strong else "low", prefer=os.getenv("APPLYBOT_PREFER") or None)
         return _first(json.loads(content).get("r")), model
     except Exception as exc:  # noqa: BLE001
         global NET_FAIL
@@ -626,7 +766,7 @@ def _parse_json(text: str) -> dict | None:
 
 def _log(step: str, model: str, ok: bool, t0: float, chars: int, usage: dict | None = None) -> None:
     try:
-        from fresherpilot.jobs import llm_filter
+        from jobkite.jobs import llm_filter
         rec = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "step": step, "model": model, "secs": round(time.time() - t0, 1), "in_chars": chars}
         if usage:
             rec.update({"in": usage.get("prompt_tokens"), "out": usage.get("completion_tokens"), "total": usage.get("total_tokens")})
@@ -638,24 +778,43 @@ def _log(step: str, model: str, ok: bool, t0: float, chars: int, usage: dict | N
         pass
 
 
+_VISION_SLOW: dict[str, float] = {}   # model -> when it last did not answer in time (skipped for 10 minutes)
+VISION_TIMEOUT, VISION_TOTAL = 35, 60   # seconds: one call / one decision. Before Dec 22 one overloaded model cost 90 s on each of 3 keys = 285 s of silence
+
+
 def _vision_call(system: str, user: str, img_b64: str) -> tuple[dict | None, str]:
     """NVIDIA's free vision-language models (OpenAI-compatible). Plain JSON in the prompt."""
     prompt = user + "\n\nReply with JSON only, exactly this shape: " + json.dumps(SCHEMA["properties"]["r"]["items"]["properties"]["actions"]["items"]["properties"]) \
         + ' inside {"r":[{"evaluation_previous_goal":"","memory":"","next_goal":"","actions":[...]}]}'
+    t_all = time.time()
     for model in VISION_MODELS:
+        if time.time() - _VISION_SLOW.get(model, 0) < 600:
+            continue
         for key in _nvidia_keys():
             t0 = time.time()
+            left = VISION_TOTAL - (t0 - t_all)
+            if left < 8:
+                return None, ""
             try:
-                r = requests.post("https://integrate.api.nvidia.com/v1/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=90, json={
+                r = requests.post("https://integrate.api.nvidia.com/v1/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=(8, min(VISION_TIMEOUT, left)), json={
                     "model": model, "temperature": 0, "max_tokens": 2500,
                     "chat_template_kwargs": {"thinking": False, "enable_thinking": False},
                     "messages": [{"role": "system", "content": system},
                                  {"role": "user", "content": [{"type": "text", "text": prompt},
                                                               {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + img_b64}}]}]})
+            except requests.Timeout:   # the model is overloaded, not the key: the next key would wait just as long
+                _log("apply_agent_vision", model, False, t0, len(prompt))
+                _VISION_SLOW[model] = time.time()
+                break
             except requests.RequestException:
                 _log("apply_agent_vision", model, False, t0, len(prompt))
                 continue
-            if r.status_code in (401, 403, 404, 410, 429) or r.status_code >= 500:
+            if r.status_code >= 500:   # the provider is down for this model (Dec 21-22: "content safety screening is temporarily unavailable"):
+                _log("apply_agent_vision", model, False, t0, len(prompt))   # the other keys get the same answer
+                print(f"   vision: {model.split('/')[-1]} HTTP {r.status_code} {r.text[:110]}", flush=True)
+                _VISION_SLOW[model] = time.time() - 420   # skipped for 3 minutes
+                break
+            if r.status_code in (401, 403, 404, 410, 429):
                 _log("apply_agent_vision", model, False, t0, len(prompt))
                 continue
             try:

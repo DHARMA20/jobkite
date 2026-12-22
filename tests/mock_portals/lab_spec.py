@@ -27,7 +27,7 @@ COUNTRY_CODES = [f"{c} ({k})" for c, k in [("United States", "+1"), ("United Kin
                                            ("Indonesia", "+62"), ("Iran", "+98"), ("Ireland", "+353"), ("Israel", "+972"), ("Italy", "+39"), ("United Arab Emirates", "+971")]]
 STATES = ["Andhra Pradesh", "Assam", "Bihar", "Delhi", "Goa", "Gujarat", "Haryana", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Odisha", "Punjab",
           "Rajasthan", "Tamil Nadu", "Telangana", "Uttar Pradesh", "West Bengal"]
-CITIES = ["Ahmedabad", "Aurangabad", "Bengaluru", "Bhopal", "Chennai", "Hyderabad", "Indore", "Jaipur", "Kolkata", "Lucknow", "Mumbai", "Nagpur", "Nashik",
+CITIES = ["Ahmedabad", "Allahabad", "Bengaluru", "Bhopal", "Chennai", "Hyderabad", "Indore", "Jaipur", "Kolkata", "Lucknow", "Mumbai", "Nagpur", "Nashik",
           "New Delhi", "Pune", "Surat", "Thane", "Vadodara"]
 CITY_ROWS = [f"{c}, {s}, India" for c, s in [("Pune", "Maharashtra"), ("Pune Cantonment", "Maharashtra"), ("Mumbai", "Maharashtra"), ("Punalur", "Kerala"),
                                              ("Bengaluru", "Karnataka"), ("Hyderabad", "Telangana"), ("Puri", "Odisha"), ("Nagpur", "Maharashtra")]]
@@ -101,7 +101,7 @@ def pages(colleges: list[str]) -> dict[str, dict]:
         {"key": "t_city", "kind": "combo", "mode": "filter", "options": CITY_ROWS, "free": True, "label": "Location", "style": "for", "req": True, "expect": ("has", "Pune, Maharashtra")},
         {"key": "t_min", "kind": "combo", "mode": "min", "min": 3, "options": CITIES, "pick": True, "label": "City (type at least 3 letters)", "style": "for", "req": True, "expect": ("eq", "Pune")},
         {"key": "t_async", "kind": "combo", "mode": "async", "options": colleges, "pick": True, "maxRows": 20, "label": "College", "style": "above", "req": True,
-         "expect": ("in", ["Government Engineering College, Aurangabad"])},
+         "expect": ("in", ["Government Engineering College, Allahabad"])},
         {"key": "t_enter", "kind": "combo", "mode": "enter", "options": FIELDS, "pick": True, "label": "Specialisation", "style": "for", "req": True, "expect": ("eq", "$field")},
         {"key": "t_open", "kind": "combo", "mode": "open", "options": NOTICE, "pick": True, "label": "When can you join?", "style": "for", "req": True, "expect": ("eq", "Immediate")},
         {"key": "t_pickonly", "kind": "combo", "mode": "filter", "options": ["Bengaluru", "Mumbai", "Pune"], "pick": True, "label": "Preferred office", "style": "above", "req": True,

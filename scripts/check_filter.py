@@ -1,100 +1,86 @@
-"""Check the Groq filter against tricky cases. Run: python check_filter.py
+"""Real AI on hard cases: three invented people, tricky posts, the answer we expect. Run: python -m scripts.check_filter [name]
 
-Uses real Groq calls (results are cached, so re-runs are free). Add a case here
-whenever you spot a wrong decision in the UI, then tweak SYSTEM_PROMPT in
-llm_filter.py and bump PROMPT_VERSION.
-"""
-
+Uses your AI key (about 30 short posts). Your own search and saved answers are not touched. Saw a wrong decision? Add it here first, then fix
+`jobkite/jobs/brief.py` (what is accepted) or the prompts in `llm_filter.py` (what the AI reads out of a post)."""
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
+from pathlib import Path
 
-from fresherpilot.core import users
-from fresherpilot.jobs import llm_filter
+os.environ["FP_USERS_DIR"] = tempfile.mkdtemp(prefix="jobkite-check-")   # before the app is imported: its own empty data folder
 
-# (expected, title, experience_field, description)
-CASES = [
-    # Internship experience asked for != internship role
-    ("keep", "Python Developer", "0-1 years", "Full-time role. Candidates with 6 months of internship experience preferred. Build Django APIs."),
-    ("keep1", "Software Engineer", "", "Requirements: 1 year of experience (internships count). Write backend services in Go or Python."),
-    ("stretch", "Software Engineer", "", "Requirements: 1 year of professional full-time experience. Write backend services in Python."),
-    # Role itself is an internship, even though the title doesn't say so
-    ("reject", "Python Developer", "", "This is a 6-month internship with a stipend of 15k. Work on Flask APIs."),
-    ("reject", "Artificial Intelligence Engineer", "0-1 years", "Internship Duration: 6 Months. Full-Time CTC After Internship: 3-4 LPA. Build ML models."),
-    ("reject", "Software Engineer Intern", "", "Work on our web app."),
-    # BPO company, developer job
-    ("keep", "Python Developer", "", "We are a BPO company building internal tools. You will develop APIs in Django and automate workflows."),
-    ("keep", "Voice AI Engineer", "0-4 years", "Freshers welcome. Build speech-to-text and TTS pipelines in Python."),
-    # Support/BPO dressed up
-    ("reject", "Technical Support Engineer (Python)", "", "Handle customer tickets over phone, rotational shifts, voice process, basic Python scripting knowledge a plus."),
-    ("reject", "Associate", "", "Voice process, inbound calls and sales targets. Night shifts. Good English required."),
-    ("reject", "Team Leader - Offline Merchant QR", "0-1 years", "Lead a team of field sales executives onboarding merchants."),
-    # Experience
-    ("reject", "Software Engineer", "", "We are a company with 15 years of experience in fintech. Freshers welcome. Java and Spring."),  # off-stack
-    ("reject", "Software Engineer", "", "Freshers or candidates with 2-3 years experience can apply. React + Node."),  # off-stack
-    ("reject", "Python Backend Engineer", "", "Looking for 4-10 years of software development experience to design distributed systems."),
-    ("reject", "AI Engineer", "0-5 years", "Requirements: minimum 3 years of hands-on experience deploying ML models in production."),
-    ("reject", "Senior Python Developer", "", "Build APIs."),
-    ("reject", "Software Engineer II", "", "Own services end to end."),
-    ("stretch", "Generative AI Engineer", "Associate", "We're Hiring | GenAI Agentic Developer | 1–4 Years. Build RAG and agent apps."),
-    ("reject", "Associate Software Engineer Dotnet Developer", "0-2 years", "0-2 years experience in software development. 1+ years minimum experience with C# preferred."),  # off-stack
-    ("reject", "Data Engineer", "", "2-5 years of experience with Spark and Airflow required."),
-    # Trainee is full-time unless it says otherwise
-    ("keep", "Digital Specialist Engineer (Trainee)", "0-2 years", "2024/2025/2026 graduates. Good programming competency to design and develop solutions. Salary 7 LPA."),
-    ("reject", "Software Engineer Trainee", "", "6-month unpaid training period, stipend after 3 months."),
-    # From real runs: requirement buried at the end of a long JD
-    ("reject", "AI Engineer - AI & Automation", "Not specified",
-     "At eBay, we're more than a global ecommerce leader. " + "Our culture values curiosity, inclusion and impact across teams worldwide. " * 60
-     + "\nWhat you bring:\n- 4+ years of experience building ML systems in production\n- Python, PyTorch"),
-    ("stretch", "LLM Ops Engineer", "Associate", "Experience: 1–2 years. Deploy and monitor LLM services with Python and Kubernetes."),
-    ("stretch", "AI/ML Engineer", "Not specified", "Requirements: 1+ years of experience with Python and ML libraries."),
-    ("reject", "Voice AI Engineer — End-to-End Implementation", "3-5 years", "Build voice agents with Python and Twilio."),
-    ("reject", "Solutions Engineer - Commercial Accounts", "Not specified", "Partner with account executives to win deals, run product demos, 5+ years pre-sales."),
-    ("reject", "Applied AI Engineer", "Not Applicable", "Qualifications: BS and 5-8 years of experience / MS and 3-6 years / PhD and 0-3 years. Build LLM apps."),
-    ("keep", "Digital Specialist Engineer (Trainee)", "0-2 years", "2024 / 2025/2026 UG / PG Graduates. Good programming competency to design and develop solutions. Perform validation activities. Experience - Upto 2 years (0-2 years). Salary: 7 Lacs PA"),
-    # Skill fit: only roles that use the candidate's stack
-    ("reject", "Embedded Software Engineer (C/C++)", "0-1 years", "2026 graduates. Write firmware drivers in C."),
-    ("keep", "Python Developer - Staff Augmentation", "", "Fresher python developer for client projects."),
-    ("reject", "Java / Spring Boot Developer", "0-1 years", "0 to 1 years of experience in Java development. Build microservices with Spring Boot and Hibernate."),
-    ("reject", "Flutter Developer", "0-1 years", "Freshers welcome. Build cross-platform mobile apps in Flutter and Dart."),
-    ("reject", "Frontend Developer", "Entry level", "Fresh graduates. Build UIs in React, TypeScript and Tailwind."),
-    ("keep", "Software Engineer Trainee", "0-1 years", "Freshers. Full-time graduate program: you will be trained and work on backend services and APIs; any programming language."),
-    ("keep", "Backend Developer", "Entry level", "Recent graduates. Build REST APIs in Python (FastAPI) with PostgreSQL and Docker on AWS."),
-    ("keep", "Data Scientist", "Entry level", "Freshers welcome. Build ML models in Python with scikit-learn and pandas."),
-    ("keep", "Full Stack Developer", "0-1 years", "Freshers. Backend in Python/Django or Node, frontend in React."),
-    ("reject", "Associate Software Engineer", "0-1 years", "Freshers. Build features using Spring Boot microservices and React/Angular frontends."),
-    ("reject", "Full Stack Developer", "Entry level", "Fresh graduates. Build web apps with TypeScript, React, Next.js and PostgreSQL."),
-    ("reject", "Clinical Data Science Programmer", "Entry level", "Freshers. Write SAS and R programs for clinical trial datasets."),
-    # Not coding, despite the title
-    ("reject", "Wipro is hiring - Backend Process | Fresher Eligible", "0-1 years", "Non-voice backend process for international clients. Data processing, email support, rotational shifts."),
-    ("reject", "Walk-In - Annotation Analyst", "0-3 years", "Freshers eligible. Label and annotate images and text data for AI model training."),
-    ("reject", "VMC programer", "Entry level", "Operate VMC/CNC machines, write G-code programs, setup tooling on the shop floor."),
-    # Non-software engineering
-    ("reject", "Electrical Engineer", "0-5 years", "Design power distribution panels and wiring layouts."),
-]
+from jobkite.apply import applicant  # noqa: E402
+from jobkite.core import users  # noqa: E402
+from jobkite.jobs import brief, llm_filter  # noqa: E402
+
+FILLER = "Our culture values curiosity, inclusion and impact across teams worldwide. " * 45
+
+PEOPLE: dict[str, tuple[dict, list[str], list[tuple[str, str, str, str]]]] = {
+    "first job, code": (
+        {"want": "A first full-time job as a Python, backend or AI developer", "headline": "Computer science graduate", "summary": "Graduate, no work experience. Python, FastAPI, SQL, machine learning projects.",
+         "roles": ["Python Developer", "Backend Developer", "AI Engineer", "Data Scientist"], "years": 0, "min_years": 0, "max_years": 0.9, "levels": ["entry"], "types": ["full_time"]},
+        ["Python", "FastAPI", "SQL", "Machine learning"], [
+            ("keep", "Python Developer", "0-1 years", "Full-time role. Candidates with 6 months of internship experience preferred. Build Django APIs."),
+            ("keep", "Backend Developer", "3-5 years", "3-5 years preferred, but if you have no experience and strong projects, apply anyway. Python and PostgreSQL. Full-time."),
+            ("keep", "Python Developer", "", "We are a BPO company building internal tools. You will develop APIs in Django and automate workflows. Freshers can apply. Full-time."),
+            ("reject", "Python Developer", "", "This is a 6-month internship with a stipend of 15k. Work on Flask APIs."),
+            ("reject", "AI Engineer", "", "Join us to build AI products in Python. " + FILLER + " What you bring: 4+ years of experience building ML systems in production."),
+            ("reject", "Technical Support Engineer (Python)", "", "Handle customer tickets over phone, rotational shifts, voice process, basic Python scripting knowledge a plus."),
+            ("reject", "Senior Python Developer", "", "Build APIs in Python. Lead a team of five."),
+            ("reject", "Python Developer", "", "We are a company with 15 years of experience in fintech. You need 2 years of professional experience in Django."),
+        ]),
+    "accountant, 2+ but under 5": (
+        {"want": "Accounting and GST work", "headline": "Accountant, 3 years", "summary": "Accountant with 3 years in Tally, GST returns and bank reconciliation.",
+         "roles": ["Accountant", "GST Accountant", "Accounts Executive"], "years": 3, "min_years": 2, "max_years": 4.9, "levels": ["entry", "mid"], "types": ["full_time"]},
+        ["Tally", "GST", "Excel", "Bank reconciliation"], [
+            ("keep", "Accountant", "", "Prepare GST returns and monthly books in Tally. 2 to 4 years of experience. Full-time."),
+            ("keep", "Accounts Executive", "", "Minimum 3 years in accounts payable, reconciliation and TDS. Permanent position."),
+            ("keep", "Accountant", "1-3 years", "1-3 years of experience in Tally and GST. Full-time, on-site."),
+            ("reject", "Accountant", "", "Freshers only, 0-1 years. Basic Tally. Full-time."),
+            ("reject", "Accountant", "", "At least 5 years of experience in manufacturing accounts. Full-time."),
+            ("reject", "Finance Manager", "", "Lead the finance team of eight, own budgets and audits. 10+ years."),
+            ("reject", "Accountant", "3 years", "Contract for 6 months, 3 years of experience in GST needed."),
+            ("reject", "Sales Executive", "2-4 years", "Sell accounting software door to door. Monthly targets. 2-4 years in field sales."),
+        ]),
+    "nurse, 6 years": (
+        {"want": "ICU or emergency nursing in a hospital", "headline": "ICU nurse, 6 years", "summary": "Registered nurse, B.Sc Nursing, 6 years in ICU and emergency.",
+         "roles": ["Staff Nurse", "ICU Nurse", "Nurse In-charge"], "years": 6, "min_years": 0, "max_years": 9, "levels": ["entry", "mid", "senior"], "types": ["full_time"], "avoid_words": ["home care"]},
+        ["ICU care", "Emergency care", "Ventilator care", "BLS"], [
+            ("keep", "ICU Staff Nurse", "2-6 years", "Care for ventilated patients in a 20-bed ICU. GNM or B.Sc Nursing. Full-time, rotating shifts."),
+            ("keep", "Senior Staff Nurse, Emergency", "", "5+ years in emergency care. Guide junior nurses on the shift. Full-time."),
+            ("reject", "Nursing Superintendent", "", "Head all nursing services of the hospital. 15+ years, including 5 years in administration."),
+            ("reject", "Home Care Nurse", "", "Visit patients at home for daily care. Full-time."),
+            ("reject", "Medical Coder", "0-2 years", "Assign ICD-10 codes to patient records at a desk. Nursing graduates can apply. Full-time."),
+            ("reject", "Nursing Tutor", "", "Teach GNM students in our college. M.Sc Nursing is mandatory. Full-time."),
+        ]),
+}
 
 
-def main() -> int:
-    jobs = [{"title": t, "experience": e, "description": d, "company": "TestCo", "source": "Test"} for _, t, e, d in CASES]
-    errors = llm_filter.judge_jobs(jobs, progress=lambda d, n: print(f"\rfilter {d}/{n}", end="", flush=True))
-    errors.update(llm_filter.judge_intern_credit(jobs))
-    errors.update(llm_filter.judge_fit(jobs, progress=lambda d, n: print(f"\rskill fit {d}/{n}", end="", flush=True)))
-    print()
-    failed = 0
-    # 1-year jobs: "stretch" / "keep1" (internships count) are kept only with the stretch_jobs setting; without it
-    # (the owner's choice since Nov 2026) they must be rejected.
-    stretch_on = bool(users.prefs().get("stretch_jobs"))
-    for (expected, title, _, desc), job in zip(CASES, jobs):
-        if expected in ("stretch", "keep1"):
-            expected = ("stretch" if expected == "stretch" else "keep") if stretch_on else "reject"
-        verdict = llm_filter.cached_verdict(job)
-        got = ("stretch" if verdict.get("category") == "stretch" else verdict["decision"]) if verdict else "ERROR"
-        ok = got == expected
-        failed += not ok
-        print(f"{'PASS' if ok else 'FAIL'}  want={expected:6} got={got:6} {title[:38]:38} | {(verdict or {}).get('fit_reason') or (verdict or {}).get('reason', errors.get(llm_filter.job_key(job), ''))[:90]}")
-    print(f"\n{len(CASES) - failed}/{len(CASES)} correct")
-    return 1 if failed else 0
+def main(only: str = "") -> int:
+    users.set_current(users.session_user(users.register_local()))   # an account of its own, in the temporary folder
+    resume = Path(os.environ["FP_USERS_DIR"]) / "resume.txt"
+    applicant.resume_path = lambda *a, **k: resume
+    bad = total = 0
+    for who, (raw, skills, cases) in PEOPLE.items():
+        if only and only not in who:
+            continue
+        prefs = {"brief": brief.clean(raw), "skills": skills}
+        users.prefs = lambda p=prefs: p
+        resume.write_text(f"{raw['headline']}\n{raw['summary']}\nSkills: {', '.join(skills)}", encoding="utf-8")
+        jobs = [{"title": t, "experience": e, "description": d, "company": f"Example Co {i}", "location": "India", "source": "Test"} for i, (_, t, e, d) in enumerate(cases)]
+        errors = llm_filter.judge_jobs(jobs)
+        errors.update(llm_filter.judge_fit(jobs))
+        print(f"\n{who}")
+        for (want, title, exp, _), job in zip(cases, jobs):
+            v = llm_filter.cached_verdict(job) or {}
+            got = v.get("decision") or "no answer"
+            total, bad = total + 1, bad + (got != want)
+            print(f"  {'ok  ' if got == want else 'BAD '} want {want:6} got {got:9} {title[:36]:36} {exp[:9]:9} {v.get('category', '')}: {str(v.get('fit_reason') or v.get('reason') or errors.get(llm_filter.job_key(job)) or errors.get(llm_filter.fit_key(job), ''))[:80]}")
+    print(f"\n{total - bad}/{total} as expected")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(" ".join(sys.argv[1:])))

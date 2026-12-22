@@ -1,242 +1,122 @@
-# FresherPilot: AI Job Search Copilot for Indian Fresher Developers
+# JobKite: open-source AI job search agent for India
 
-<!-- overview -->
-**FresherPilot is an open-source AI job alert bot and auto-apply assistant.** It finds new 0-year software developer jobs in India, filters them with an LLM and sends matches to Telegram within minutes. Python, FastAPI, Cloudflare Workers and a Chrome extension; designed for free tiers.
+![JobKite: it reads the job sites, keeps the jobs that fit you, and helps you apply](docs/images/banner.png)
 
-<!-- /overview -->
+**JobKite is a free, open-source AI job search assistant that runs on your own computer.** Upload your resume, answer a few
+questions, and it reads LinkedIn, Naukri, Indeed, Internshala, Wellfound, Telegram channels and company career pages for you. An AI
+reads every post, throws out the ones that don't fit, tells you why, and helps you apply: form autofill, optional auto-apply, a
+tailored resume per job, and alerts on Telegram.
 
-**An AI job-search copilot for Indian fresher developers.** It watches LinkedIn, Naukri, Indeed, Internshala,
-Wellfound, Telegram job channels and company career pages around the clock, uses an LLM to keep only the
-**full-time, 0-year roles that fit your stack**, and sends each match to your Telegram within minutes of it being
-posted. A local web app shows everything, applies for you (browser extension plus a company-portal runner) and finds
-recruiters to contact.
+It works for **any profession and any level**: a nurse, an accountant, a graduate looking for a first job, or someone who wants "2+ but
+less than 5 years". The job sites it reads are for **India**.
 
-Everything runs on free tiers: Cloudflare Workers + D1, Groq and NVIDIA AI keys, and Apify's $5/month credit (a backup for
-Naukri, LinkedIn and Indeed). **Keep the app open on a computer for full coverage:** it reads LinkedIn, Indeed and Naukri for
-free; the cloud keeps reading Telegram, Internshala, Wellfound and career pages and alerting when it is off.
+[Try the demo](#try-it-in-two-minutes) · [Set it up](#set-it-up) · [How it works](#how-it-works) · [FAQ](#faq) · [For AI assistants](#for-ai-assistants-and-contributors)
 
-> Longer write-up: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+| Review new matches one by one | See what it is doing |
+|---|---|
+| ![Review screen: one job, why it fits, and Not for me, Later, Open the job](docs/images/review.png) | ![Home screen: jobs found, checked, matched and applied, and your week](docs/images/home.png) |
 
-```
- LinkedIn, Indeed, Naukri ──▶ local app (while open) ──▶ AI check ──┐
-                                                                     ├──▶ Telegram alerts
- Telegram, Internshala, Wellfound, career pages ──▶ Cloudflare       │
- (+ Naukri, LinkedIn, Indeed on Apify credit)       Worker, 24/7 ────┘──▶ web dashboard (password)
-                                                    AI check (Groq → NVIDIA), D1 database
-                 local app: list, apply (extension + portal runner), outreach
-```
+*Screens show the built-in demo. Every person, company and job in it is invented.*
 
-## Contents
+## Try it in two minutes
 
-1. [How fast are jobs found?](#how-fast-are-jobs-found)
-2. [Features](#features)
-3. [How it works (the whole pipeline)](#how-it-works-the-whole-pipeline)
-4. [Getting started](#getting-started)
-5. [Daily use and Telegram commands](#daily-use-and-telegram-commands)
-6. [Applying: the two pipelines](#applying-the-two-pipelines)
-7. [Configuration](#configuration)
-8. [Costs and limits](#costs-and-limits)
-9. [Environment variables](#environment-variables)
-10. [Testing](#testing)
-11. [Project structure](#project-structure)
-12. [Troubleshooting](#troubleshooting)
-13. [Privacy, disclaimer, license](#privacy)
-
----
-
-## How fast are jobs found?
-
-| Source | Read by | Every |
-|---|---|---|
-| LinkedIn | local app while open (40 searches, continuous); cloud via Apify | continuous; ~3 h |
-| Indeed | local app while open (all roles × places); cloud via Apify | 10 min; 8 h |
-| Telegram job channels | Cloudflare Worker (cheap "new post?" check, full read when it changes or every 30 min) | 1 min |
-| Naukri | local app while open (free search); cloud via Apify while there is credit | 5 min; 60 min |
-| Internshala | Cloudflare Worker | 4 min |
-| Wellfound, company career pages (Greenhouse / Lever / Ashby / SmartRecruiters, 44 companies) | Cloudflare Worker | 8 min |
-| Private "Pro" Telegram channel (optional) | browser extension reading your open Telegram Web tab | live |
-
-A job that passes the AI check reaches Telegram within about a minute of being read. These sites offer no
-"new job" notifications, so frequent checking is as close to real time as it gets.
-
-## Features
-
-- **AI relevance filter.** Free title rules first, then an LLM extracts facts (employment type, minimum years,
-  seniority, role type) and your preferences are applied to them in code (`decide()`), then a skill-fit check against
-  your resume, with a second look at every rejection. 45 test cases cover tricky postings. Posts that list "3-5 years"
-  but welcome freshers in any wording are kept when the post itself supports it.
-- **Fast, cheap AI.** Groq keys first (fastest), NVIDIA keys for bursts and when Groq's daily limit runs out; several
-  keys are used in parallel; duplicate postings reuse an earlier answer (51 % of fact calls skipped).
-- **Telegram alerts** with Apply / Applied / Seen / Not-for-me buttons, the real posting age, one alert per job across
-  boards (reposts within 30 days are skipped), and a ⭐ **PRIORITY** banner for target companies (IBM, NTT DATA,
-  Cognizant ... simple test + interview hiring; see [`docs/TARGET_COMPANIES.md`](docs/TARGET_COMPANIES.md)).
-- **Phone or laptop?** Every alert says **📱 Easy Apply** (apply inside LinkedIn / Indeed / Naukri / Internshala /
-  Wellfound) or **💻 Company site** (the company's careers page).
-- **Everything in sync.** Jobs you mark applied anywhere (Telegram button, auto-apply, the app's list) are counted in
-  Telegram's `/dashboard`, hidden from `/jobs`, and shown as applied in the app.
-- **Pipeline status** (`/status` in Telegram, *Pipeline* tab on the dashboard): when each source last read, new jobs per
-  hour, and every stage (ruled out by rules → rejected by the AI → approved → alerted), so a stall shows at once.
-- **Web dashboard** on the Worker, behind a password: approved jobs (filter by Easy Apply / company site), the same
-  buttons, pipeline status and per-source stats.
-- **Local app** (`python main.py`): full job list and dashboard synced with the cloud (including its AI verdicts), a
-  *Fetch new jobs* button, profile, apply kit, auto-apply page, recruiter contacts and outreach.
-- **Browser extension (MV3).** Autofills application forms (shadow DOM, custom dropdowns, LinkedIn Easy Apply dialogs)
-  and runs supervised **auto-apply** with per-board playbooks for LinkedIn, Naukri, Indeed, Wellfound and Internshala.
-  Written answers use job-description keywords your resume supports, never ones it doesn't.
-- **Tailored resume per job** (Settings > Tailored resume). The AI picks and rewords content from one profile file
-  (`users/<id>/me.json`); the layout is fixed and always one page. Code checks every line: each bullet rewords one original
-  bullet with only the tools and numbers that bullet states, no fact or skill appears twice, related ("near") skills are
-  added only when the post names them, and the headline and profile always name the same role. Anything that fails keeps
-  your own wording.
-- **Skills for forms only.** List skills you use but don't want on the resume in `skills.form_only` of `me.json`:
-  application forms count them as skills you have (never an automatic "No"), the resume never shows them.
-- **Reads the whole post.** The first check gets the most informative ~1,700 characters (opening, ending, every e-mail / phone /
-  link by its shape, then the sentences a model trained on your own history ranks highest). The unread rest is read once, before
-  the decision is final, and a changed decision needs a real quote plus a second reader. Nothing is sent twice.
-- **Company-portal runner** (`apply/site_apply.py` + `applybot/`). Opens a real Chrome window on a
-  company careers portal (Greenhouse, Lever, Ashby, Workday, Taleo ...), creates or reuses the account, reads the
-  verification code from Gmail, and lets the AI plan each page (fill / tick / upload / click), with guard rails and a
-  per-job memory. Verified portals are submitted; others are filled and left open for you.
-- **Special instructions.** Posts saying "email your CV to ... with subject ..." are answered from your Gmail (resume
-  attached, only to an address that is really in the post); Google Form links are filled and wait for your submit.
-- **Outreach.** Templated email (Gmail) and WhatsApp messages; placeholder and scraped example addresses are skipped
-  and each mailbox is checked before sending to avoid bounces.
-
-## How it works (the whole pipeline)
-
-```
- SOURCES                      CLOUD (Cloudflare Worker, cron every minute)                 YOU
- ───────                      ────────────────────────────────────────────                 ───
- LinkedIn / Indeed (Apify) ───────────────┐
- Telegram channels ───────────────────────┤
- Naukri (Apify) ──────────────────────────┼─▶ D1 `jobs` (status new)
- Internshala / Wellfound ─────────────────┤        │
- Career pages (ATS) ──────────────────────┘        ▼
-                                          1. free rules: city, board experience, title,
-                                             blocklist, foreign location, "N+ years" text
-                                          2. AI title screen (drops only clear cases)
-                                          3. AI facts → decide(): full-time, entry level, 0 years
-                                          4. AI skill fit (+ second look at rejections)
-                                                    │ keep
-                                                    ▼
-                                          claims (one alert per opening, 30 days)
-                                                    ▼
-                                          Telegram alert ──▶ ✅ Applied / 👀 Seen / 🚫 Not for me
-                                                    │                    │
-                                                    ▼                    ▼
-                                          password dashboard /app   D1 `actions` + `applied`
-                                                                         │ (synced both ways)
-                                          local app ◀── jobs + verdicts ─┘
-                                          list · apply · outreach
-```
-
-1. **Reading.** Sources are read on their own schedules (table above). When the cloud brings no LinkedIn or Indeed
-   jobs for 2 hours, the open app reads every board itself (`live_poller._cloud_failover`). A new Telegram post replaces the Worker's source step for that minute.
-2. **Free rules first.** Nothing reaches the AI if a free rule can decide: wrong city, board experience ≥ 1 year, senior /
-   lead / manager / intern / non-dev titles, off-stack words, blocked companies, foreign locations, postings older than
-   3 days, and posts that explicitly ask for ≥ 3 years with no fresher wording (34 % of jobs skip the AI this way).
-3. **AI steps** (Groq 120b → Groq 20b → NVIDIA models, keys rotated; per-minute 429s only cool that key). Title screen →
-   facts → `decide()` → skill fit → a second look at every fit rejection. Full rules in
-   [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-4. **Alert.** One alert per opening (`claims`, fingerprints of jobs you were shown: company + title words, description
-   hash). Old jobs (> 30 h) are never alerted. Missed alerts are retried for a day.
-5. **Sync.** The Worker is the source of truth for alerts and button taps; the local app, while open, pulls jobs and
-   verdicts every 40 seconds and pushes back what you marked applied or opened.
-6. **Apply.** See [Applying](#applying-the-two-pipelines).
-
-### Duplicates
-
-Same title + company counts as a duplicate only if the descriptions are ≥ 80 % similar (reposts measured 0.97-0.99,
-genuinely different openings 0.04-0.50); otherwise it is stored as another opening. The list shows each job once with
-"also on" for its other copies.
-
-### Posting age and location
-
-LinkedIn and Indeed give only a date, so every read asks for "posted in the last N minutes" and the window is saved with
-the job: alerts say "< 32 min ago" instead of "1 day ago". Locations are your cities plus Remote plus anything open to
-every city ("PAN India", "Virtual Drive"); "United States, Remote" style postings are dropped unless India is named.
-
-## Getting started
-
-### 1. Install
+No key, no resume, no account. The demo opens the whole app with invented jobs, reads no job site and sends nothing.
 
 ```bash
-git clone https://github.com/Rugvedrc/fresherpilot.git
-cd fresherpilot
-python -m venv .venv
-.venv\Scripts\activate          # Windows  (macOS/Linux: source .venv/bin/activate)
+git clone https://github.com/Rugvedrc/jobkite.git
+cd jobkite
 pip install -r requirements.txt
+python main.py --demo            # http://localhost:8010
 ```
 
-Python 3.11+ (3.13 tested) and Node.js (for `wrangler`, only if you deploy the cloud).
+## Set it up
 
-### 2. Run the local app
+**Windows:** install [Python 3.11+](https://www.python.org/downloads/) (tick **Add python.exe to PATH**) and Google Chrome, download this project
+(green **Code** button, **Download ZIP**, unzip), and double-click **`start.bat`**. The first start installs everything, then your
+browser opens the setup.
+
+**macOS / Linux:** the app is plain Python, but it is developed and tested on Windows.
 
 ```bash
-python main.py                  # Windows: set PYTHONIOENCODING=utf-8 if the console shows encoding errors
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python main.py --open            # http://localhost:8000
 ```
 
-Open **http://localhost:8000** (the server listens on both IPv4 and IPv6 loopback, so `localhost` is fast), create your
-account (the first one becomes the owner), then:
+The setup shows one step at a time. **Only the first three are needed**, about five minutes:
 
-1. Add your keys in **Settings**: [Groq](https://console.groq.com/keys) (free; several keys from separate accounts are
-   better), optionally [NVIDIA](https://build.nvidia.com/settings/api-keys) (free), [Apify](https://console.apify.com/account/integrations)
-   (Naukri) and a Gmail [app password](https://myaccount.google.com/apppasswords) for email outreach.
-2. **Upload your resume.** The AI drafts your profile and search settings (roles, skills, stacks to skip); check them,
-   add your cities and save. Fill the **Profile** page completely (education, work history, answers to common form
-   questions): the autofill and portal runner use it.
-3. Connect Telegram in **Settings** (create a bot with [@BotFather](https://t.me/BotFather), send it a message, then use
-   *Connect* so the app learns your chat ID).
+| Step | What you do | What it switches on |
+|---|---|---|
+| **1. Brain** | Paste a free [Groq](https://console.groq.com/keys) or [NVIDIA](https://build.nvidia.com/settings/api-keys) key, or pick a model running on your computer (Ollama, LM Studio) | Reading and judging job posts |
+| **2. Resume** | Upload a PDF, or write a few lines about yourself | Your profile: work, education, skills |
+| **3. Goal** | Answer its questions: work, level, type, place, pay, notice period, what to avoid | Your search. It shows you what it understood before it starts |
+| 4. Job sites | Choose which ones it reads | |
+| 5. Chrome | Load the [`extension/`](extension/) folder | Form filling and applying, with the logins you already have |
+| 6. Gmail | An app password | Applications by e-mail, sign-up codes |
+| 7. Telegram | A bot from @BotFather | Alerts on your phone |
+| 8. Cloud | A free Cloudflare account | Reading while your laptop is off |
 
-Keys can also go in `.env` for the owner account; see [Environment variables](#environment-variables).
+Every connection is tested before it is saved, and each step has a prompt you can paste into any AI if you get stuck. It never asks for
+your job-site passwords. **Automatic applying stays off until you turn it on.**
 
-### 3. Make it run 24/7 (optional, recommended)
+## What it does
 
-1. **Cloud** ([Cloudflare](https://dash.cloudflare.com/sign-up), free): `npm i -g wrangler`, `wrangler login`, then
-   `python cloud/deploy.py`. It creates the D1 database and Worker, stores your keys as encrypted secrets, registers the
-   Telegram webhook and command menu, preloads known job IDs, and writes `FP_CLOUD_URL` / `FP_CLOUD_SECRET` to `.env`.
-2. **Dashboard password:** `cd cloud && npx wrangler secret put DASH_PASSWORD`, then open `<FP_CLOUD_URL>/app`.
-3. After changing settings, prompts or rules, always run `python cloud/deploy.py --config` so the cloud matches.
-4. **Windows deploy note:** `wrangler` sometimes crashes on exit (`UV_HANDLE_CLOSING`). Just run `npx wrangler deploy` in
-   `cloud/` again.
+**Finds**
+- Reads seven kinds of sources, each on its own schedule, and merges copies of the same job across sites.
+- Shows the real posting age ("14 min ago") where the site gives one.
+- Reads recruiters' LinkedIn hiring posts when you press a button.
 
-### 4. Install the browser extension
+**Decides**
+- Builds the search from your resume and your answers. No profession, skill, city or salary is built in.
+- Understands ranges: "2+ but less than 5" keeps a 2-4 year job and drops a 0-1 year one, a 5+ year one and a manager role.
+- Reads the whole post, including the line at the end that says "3 years required".
+- Free rules first, AI after; every rejected job keeps its reason, and you can look at all of them.
+- Checks approved LinkedIn hiring posts for scams.
 
-1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
-2. **Load unpacked** and select the [`extension/`](extension/) folder.
-3. Refresh the app page while logged in; the extension then works as your account. After updating extension files,
-   press the reload icon in `chrome://extensions` (Chrome does not pick up changed files by itself). The Auto-apply
-   page warns when Chrome runs an older version than `extension/manifest.json`.
+**Applies**
+- Fills application forms in your Chrome from your profile. Asks you when it doesn't know; never invents an answer.
+- Optional auto-apply on LinkedIn, Naukri, Indeed, Wellfound and Internshala, and on company sites (Workday, Greenhouse, Lever, Ashby, Oracle and more).
+- Counts a job as applied only when the site confirms it.
+- Optional tailored resume per job, for any profession: reorders and rewords your own lines, and refuses any skill, number or job your resume doesn't have.
+- Sends the application by e-mail when a post asks for that. Stops at CAPTCHAs and leaves them to you.
 
-Optional: to read a private Telegram channel through the extension (`tgwatch.js`), keep that channel open in
-`web.telegram.org` in the same Chrome.
+**Keeps you going**
+- Review mode: new matches one at a time, with the keyboard, until none are left.
+- Your week: what you applied to, a goal only you set, interviews and offers.
+- One switch pauses everything.
 
-### 5. Self-hosting the full app for a few people
+## How it works
 
-See [`docs/DEPLOY.md`](docs/DEPLOY.md): private, invite-only; your PC + Cloudflare Tunnel or an Oracle Cloud VM, Google
-sign-in for invited emails, consent per account, data export and delete endpoints.
+```
+ resume + interview ──▶ your search (roles, level, places, pay, what to avoid)
+                                │
+ LinkedIn, Naukri, Indeed, Internshala, Wellfound, Telegram, career pages
+                                │
+                                ▼
+        1. free rules      title, years on the board, place, blocked companies
+        2. AI title screen drops only clear cases
+        3. AI facts        years asked, level, type of job, with a quote from the post
+        4. decide()        plain code compares the facts with your search
+        5. AI fit          is this the work you want, with your skills?
+                                │
+                                ▼
+        your list · Telegram alert · autofill or auto-apply · tailored resume
+```
 
-## Daily use and Telegram commands
+The AI reports facts; **code makes the decision**, so the same post always gets the same answer and you can see which point failed. The same
+rules exist in Python (this app) and JavaScript (the optional cloud part). Details: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-1. **Telegram** brings new matching jobs on its own. Commands (the menu is registered by `deploy.py`):
+| Source | Read by the open app | Read by the cloud (optional) |
+|---|---|---|
+| LinkedIn | continuously | about every 3 h (Apify credit) |
+| Naukri | every 5 min | about hourly (Apify credit) |
+| Indeed | every 10 min | every 8 h (Apify credit) |
+| Telegram job channels | every 2 min | every minute |
+| Internshala | every 10 min | every 4 min |
+| Wellfound | every 15 min | every 8 min |
+| Company career pages (Greenhouse, Lever, Ashby, SmartRecruiters) | every 10 min | every 8 min |
 
-   | Command | What it does |
-   |---|---|
-   | `/dashboard` (or `/today`) | today (IST): jobs applied, priority-company jobs applied, alerts sent, seen, still unmarked, last 7 days, list of today's applications |
-   | `/jobs` | the 5 newest alerts you haven't marked (doesn't fetch) |
-   | `/easy` / `/site` | same, only Easy Apply (phone) or company-site (laptop) jobs |
-   | `/status` | pipeline: every source's last read, new jobs per hour, why jobs were dropped in 24 h |
-   | `/stop` / `/resume` | pause / resume alerts |
-   | `/laptopoff` | hand everything to the cloud right now |
-   | `/help` | all commands |
-
-   Anyone else who messages the bot only gets a "not linked, here is how to set up your own" message with the repo links.
-2. **Apply:** tap *Apply* on the alert, or open the job and press **Alt+Shift+F** to autofill; review and submit.
-3. **Open the local app** for the full list, the auto-apply page, the apply kit, contacts and outreach. It pulls everything
-   the cloud found, with the AI verdicts. *Fetch new jobs* reads every board once more right away (range: latest / 1 h /
-   3 h / 24 h / all).
-
-## Applying: the two pipelines
+## Applying
 
 **A. Easy Apply (inside the board)**: the extension.
 `Auto-apply` page → choose boards and jobs → the extension opens each job in Chrome and runs the board's playbook
@@ -260,166 +140,113 @@ the engine in `applybot/`:
   open for you), `all`, `never`. A paused job continues in the same window when you answer (`site_cmd/<uid>.json`).
 - CAPTCHAs and Cloudflare "verify you are human" pages are never solved; the job waits for you.
 
-A free route classifier (`apply/route.py`) decides easy / site / needs-check for every job with evidence (board field → link
-host → board default).
+## Telegram commands
 
-## Configuration
-
-| What | Where |
+| Command | What it does |
 |---|---|
-| Roles, cities, skills, stacks to skip, years of experience, blocked companies, "skilled freshers", stretch jobs | **Settings** page (per user) |
-| Boards, title rules, career pages, target companies, Apify budget, schedules | [`core/search_config.py`](fresherpilot/core/search_config.py) |
-| AI prompts, model order (Groq / NVIDIA) | [`jobs/llm_filter.py`](fresherpilot/jobs/llm_filter.py) |
-| Cloud schedule, alerts, commands, dashboard | [`cloud/src/index.js`](cloud/src/index.js), [`cloud/src/dashboard.js`](cloud/src/dashboard.js) |
-| Autofill rules (ATS guidance), profile, answers | `AUTOFILL_RULES` in [`apply/applicant.py`](fresherpilot/apply/applicant.py), [`apply/answerbank.py`](fresherpilot/apply/answerbank.py) |
-| Auto-apply choices (never again, blocked companies) | `users/<id>/autoapply_prefs.json` (Auto-apply page) |
+| `/jobs` | the 5 newest alerts you haven't marked |
+| `/easy`, `/site` | the same, only jobs applied to inside the job site, or only on company sites |
+| `/priority` | unmarked jobs from companies you marked as priority |
+| `/dashboard` | applied today, last 7 days, alerts sent |
+| `/status` | every source's last read, and why jobs were dropped in the last 24 hours |
+| `/stop`, `/resume` | pause or resume alerts |
 
-`LIVE_AUTO = False` (default): the open app reads Naukri always and every other board when the cloud's readers stall; `True`
-reads every board all the time. `scripts/run_forever.cmd` restarts the app if it ever crashes.
+These need the cloud part. Without it, the open app still sends alerts and answers the buttons on them.
+
+## The cloud part (optional)
+
+Runs on Cloudflare's free plan so alerts reach you while your laptop is off. The setup page does it for you; by hand:
+
+```bash
+npm i -g wrangler && wrangler login
+python cloud/deploy.py              # database, Worker, encrypted secrets, Telegram webhook
+python cloud/deploy.py --config     # after changing your search
+```
 
 ## Costs and limits
 
+JobKite is free and MIT-licensed. It uses free tiers of:
+
 | Service | Free tier | Used for |
 |---|---|---|
-| Groq | 200k tokens/day per model per key, 8k tokens/min | AI checks (a normal day needs ~0.6-1M tokens: use 3-4 keys) |
-| NVIDIA | per-key rate limit (~10 requests/min) | AI bursts, fallback, second look |
-| Apify | $5/month, 5 concurrent runs | Naukri, LinkedIn and Indeed in the cloud (budget capped daily) |
-| Cloudflare Workers + D1 | free plan: ~10 ms CPU and ≤ 45 sub-requests per run; D1 5M reads / 100k writes per day | cloud reader, AI step, alerts, dashboard |
+| Groq | daily token limit per key | reading job posts |
+| NVIDIA | about 10 requests a minute per key | the same, when Groq is used up |
+| Your own computer (Ollama, LM Studio) | unlimited, slower | the same, fully private |
+| Apify | $5 a month | LinkedIn, Naukri and Indeed in the cloud |
+| Cloudflare Workers + D1 | free plan | the cloud part |
 
-Design consequences: one source step per Worker minute, Telegram checked by newest post number first, LinkedIn at
-≈ 1 request / 2.5 s, D1 queries metered and indexed (`/status` shows the daily budget).
-
-## Environment variables
-
-Copy [`.env.example`](.env.example) to `.env`. Keep comments on their own lines (never `# comment` after `KEY=`).
-
-| Variable | Meaning |
-|---|---|
-| `GROQ_API_KEY`, `GROQ_API_KEY1..20` | Groq keys (separate accounts) |
-| `NVIDIA_API_KEY`, `NVIDIA_API_KEY1..2` | NVIDIA keys |
-| `APIFY_API_KEY` | Naukri via Apify |
-| `SERPER_API_KEY` | optional Google results for contact search |
-| `GMAIL_APP_PASSWORD` | email outreach, application emails, verification codes |
-| `TELEGRAM_BOT_TOKEN` | your bot (alerts, buttons, commands) |
-| `FP_CLOUD_URL`, `FP_CLOUD_SECRET` | written by `deploy.py` |
-| `FP_MODE` | `local` (default) or `cloud` (server deploy) |
-| `GOOGLE_CLIENT_ID`, `FP_OWNER_EMAIL`, `FP_ALLOWED_EMAILS`, `FP_SECRET_KEY`, `FP_OPERATOR_NAME`, `FP_CONTACT_EMAIL`, `FP_PASSWORD_SIGNUP` | server deploy only, see `docs/DEPLOY.md` |
-
-Cloud (Worker) secrets: `GROQ_KEYS`, `NVIDIA_KEYS`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `APIFY_TOKEN`,
-`CLOUD_SECRET`, `DASH_PASSWORD` (set by `deploy.py` or `wrangler secret put`).
-
-## Testing
-
-```bash
-python -m scripts.check_filter           # 45 hard cases for the AI filter (real AI calls)
-python -m scripts.recheck "<job title>"  # re-judge cached jobs after a prompt change
-python -m scripts.test_route             # easy / site routing: hand cases + back-test on your own cache
-python -m tests.test_applybot_classify   # page classifier on saved real pages (tests/fixtures)
-python -m scripts.apply_health           # which apply failure codes happen most (from the auto-apply log)
-python -c "import main"; node --check cloud/src/index.js     # quick syntax checks after edits
-```
-
-`python scripts/apply_url.py <job link>` starts auto-apply for one link; `python -m scripts.portal_password <host>` prints the
-password the runner uses for a portal.
-
-## Project structure
-
-```
-fresherpilot/
-├── main.py                    entry point: python main.py → http://localhost:8000
-├── fresherpilot/              local app (Python package)
-│   ├── server.py              FastAPI app, auth, API endpoints, AI check / fetch / auto-apply state
-│   ├── core/                  users.py (accounts, encrypted keys, prefs), search_config.py (boards, rules)
-│   ├── jobs/                  free_boards.py (LinkedIn, Indeed, Internshala, Wellfound, Telegram), ats_jobs.py (career pages),
-│   │                          apify_jobs.py (Naukri, merge, cache), jd.py (what to read of a long post), llm_filter.py (AI filter + decide()), live_poller.py
-│   │                          (Fetch button), pro_channel.py, visited.py (dedupe keys), missed.py, dashboard.py, ranker.py
-│   ├── apply/                 onboarding.py, applicant.py (profile, autofill, apply kit), answerbank.py, autoapply.py
-│   │                          (bulk run, playbooks), route.py (easy/site), failures.py, site_apply.py (portal queue)
-│   └── outreach/              telegram_bot.py (alerts, cloud sync, mark push), contacts.py, domains.py, messages.py
-├── cloud/                     Cloudflare Worker: src/index.js (cron, AI step, alerts, commands, API), dashboard.js (/app),
-│                              applybot.js, schema.sql (D1), deploy.py, wrangler.toml
-├── applybot/                  the company-portal apply engine (snap, classify, plan, brain, engine, actions, mail, otp_detect ...)
-├── web/                       local UI (jobs, dashboard, profile, auto-apply, outreach, settings)
-├── extension/                 MV3 extension: content.js (fill), background.js (auto-apply), agent.js, bridge.js, tgwatch.js
-├── scripts/                   tests, re-check, portal runner entry, health report, password tools
-├── tests/                     classifier tests + real page fixtures
-├── deploy/                    server setup / update scripts
-└── docs/                      ARCHITECTURE, DEPLOY, TARGET_COMPANIES, HISTORY
-```
-
-## Old jobs: cold storage and how to get one back
-
-To keep the app fast, jobs first seen **more than 3 days ago** are moved out of the live cache (`users/<id>/jobs_cache.json`)
-into compressed files in `users/<id>/archive/` (`jobs_<date>.jsonl.gz`, one JSON job per line, with the AI verdict).
-Nothing is deleted. The move runs 90 s after the app starts and every 6 hours (`fresherpilot/jobs/archive.py`,
-`ARCHIVE_AFTER_DAYS`). It never moves jobs you applied to, jobs you emailed, or jobs the AI has not rated yet.
-
-What stays visible without loading the archive: applied / outreach numbers (kept in `applications.json` and
-`outreach_log.json`), the dashboard's daily "new matches" chart (per-day counts in `archive/stats.json`), your visited marks
-(`visited.json`) and the AI verdict cache (`llm_verdicts.json`).
-
-**If you need an old job:**
-- **Dashboard:** the "cold storage" card at the bottom has a search box (title, company, location words). Each result links to the original posting.
-- **API:** `GET http://localhost:8000/api/archive/search?q=python+developer&limit=40`.
-- **By hand:** `python -c "import gzip,json,glob; [print(json.loads(l)['title']) for f in glob.glob('users/*/archive/jobs_*.jsonl.gz') for l in gzip.open(f,'rt',encoding='utf-8')]"`.
-- **Put jobs back in the live list:** append the lines of an archive file to the `jobs` array of `users/<id>/jobs_cache.json` (app stopped), or just use the original link.
-- **Run the archive now / preview it:** `POST /api/archive/run` (add `?dry_run=true` to only count). `?days=N` archives jobs older than N days (default 3).
-- **Safety copy** from before the first run: `backup/data_2026-11-18/jobs_cache_before_archive.json` (delete it once you are happy).
-
-Duplicates: the ids of archived jobs are kept in `archive/seen.json` (about 1 MB, ids older than 45 days drop out). The readers and the
-merge step treat them as already known, so a board listing an archived posting again does not bring it back as new.
-
-Slow-app diagnosis: the server logs `[slow]` requests (> 1 s) and, when the event loop stalls for more than 0.7 s, writes every thread's
-stack to `logs/lag.txt`, which names the culprit.
-
-## Troubleshooting
-
-| Symptom | Check |
-|---|---|
-| App is slow on Windows | the server must be reachable on both `127.0.0.1` and `::1`; `requests.get('http://localhost:8000/api/health')` should take ~0.02 s |
-| No alerts | `/status` in Telegram: a ⚠️ source or "waiting for AI"; all AI keys exhausted pauses the checker for 5 min |
-| `/dashboard` count too low | the app must run once so it pushes jobs marked applied; Telegram counts them within one sync (≈ 40 s) |
-| Deploy ends with `UV_HANDLE_CLOSING` | run `npx wrangler deploy` again |
-| Extension does nothing after an update | reload it in `chrome://extensions` |
-| Cloud readers paused | a non-passive heartbeat (the always-on laptop mode) pauses them 15 min; the manual app sends passive ones |
-| Apify "no credit" | the month's $5 is used; the cloud keeps everything else running |
-| `.env` value looks wrong | no `# comments` after `KEY=` |
+A few honest limits: job sites for India only; form filling needs Chrome (or Edge or Brave); an AI can misjudge a post, which is why every
+decision shows its reason; and auto-apply can break when a site changes its page.
 
 ## Privacy
 
-Your resume, jobs, applications and keys stay in `users/<id>/` on your computer (git-ignored) and, if you deploy the
-cloud, in your own Cloudflare account. Keys are stored as encrypted secrets. Nothing personal is in this repository; the
-cloud's settings file (`cloud/src/config.json`) is generated from your own settings by `deploy.py` and is git-ignored, as are
-`.env`, `users/`, `logs/` and OAuth client files. The reader repo contains no personal data and logs never print typed
-values.
+Your resume, jobs, applications and keys stay in `users/` on your computer, which git ignores. Keys are stored encrypted. The text of your
+resume and of job posts goes to the AI you connected; pick a model on your own computer to keep that private too. If you deploy the cloud
+part, your settings and matched jobs are also in your own Cloudflare account. There is no JobKite server and no tracking.
 
-## Disclaimer
+## Please apply responsibly
 
-LinkedIn, Naukri and Indeed don't allow automated applying in their terms of service. Use auto-apply at your own risk and at
-modest volume; autofill (you review and submit) is the low-risk option. Read job sites politely: the readers pace their
-requests and back off when rate-limited. CAPTCHAs are never bypassed.
+LinkedIn, Naukri, Indeed and others don't allow automated applying in their terms, and can limit accounts that do it. Autofill, where you review and
+submit, is the safer choice. If you use auto-apply, do it at your own risk and in small numbers. JobKite reads sites slowly, backs off when
+asked to, and never solves CAPTCHAs.
+
+## FAQ
+
+### What is JobKite?
+A free, open-source AI job search agent for India. It reads job sites, keeps the jobs that match your resume and your answers, and helps you apply. It runs on your own computer.
+
+### Is it only for freshers or developers?
+No. The search is built from your resume and a short interview, for any profession and level. First-job seekers, career changers and people with ten years of experience use the same app.
+
+### Can I ask for a range such as "2+ but less than 5 years"?
+Yes. Say it in your own words in the interview. A job asking 2-4 years is kept; 0-1 years, 5+ years and manager roles are dropped.
+
+### Which job sites does it read?
+LinkedIn, Naukri, Indeed, Internshala, Wellfound, public Telegram job channels, and company career pages on Greenhouse, Lever, Ashby and SmartRecruiters.
+
+### Does it apply to jobs automatically?
+Only if you turn it on. By default it fills forms and you press Submit.
+
+### Is my resume sent anywhere?
+To the AI provider you choose, and to the companies you apply to. With a model on your own computer, only to the companies.
+
+### Do I need to know how to code?
+No. On Windows you double-click `start.bat` and follow the setup page.
+
+### How is it different from other auto-apply bots?
+It spends its effort on choosing. Most bots send as many applications as possible; JobKite reads the whole post, explains each decision, and counts an application only when the site confirms it.
+
+## Troubleshooting
+
+| Problem | Try |
+|---|---|
+| Something doesn't start | `python main.py --doctor` prints what is missing |
+| "The AI is resting" | The free daily limit is used up. Add a second key, or wait; jobs keep arriving |
+| The extension does nothing after an update | Press its reload arrow in `chrome://extensions`, then refresh the page |
+| Few jobs from one site | It may be limiting your connection. The app backs off and tries again |
+| A deploy ends with `UV_HANDLE_CLOSING` on Windows | Run `python cloud/deploy.py` again |
+
+## For AI assistants and contributors
+
+- [`AGENTS.md`](AGENTS.md): how the code is organised, the commands and the rules for changing it.
+- [`llms.txt`](llms.txt): a short map of the project for language models.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): data flow, filtering, applying, limits.
+- [`docs/DEPLOY.md`](docs/DEPLOY.md): running it privately for a few people.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): tests, and what makes a good change.
+
+```
+main.py          start here
+jobkite/         the app: server.py (API), core/ (accounts, settings), jobs/ (reading and judging), apply/ (profile, forms, resume), outreach/
+applybot/        applies on company sites (observe, decide, act, verify)
+extension/       the Chrome extension
+web/             the interface: plain HTML, CSS and JavaScript, no build step
+cloud/           the optional Cloudflare Worker
+tests/, scripts/ tests, mock job sites and tools
+```
 
 ## License
 
 [MIT](LICENSE)
-
-## FAQ
-
-### What is FresherPilot?
-
-An open-source job-search tool for fresh graduates in India that monitors job boards, rejects roles that need experience, and alerts you on Telegram.
-
-### Which job boards does it monitor?
-
-LinkedIn, Naukri, Indeed, Internshala, Wellfound, Telegram job channels and company career pages on Greenhouse, Lever, Ashby and SmartRecruiters.
-
-### Is it free?
-
-The code is MIT-licensed and the system is designed for free tiers. See [Costs and limits](#costs-and-limits).
-
-### Does it apply to jobs automatically?
-
-It offers reviewed autofill and an auto-apply mode. CAPTCHAs are never bypassed, and some job sites prohibit automated applications. Read the [Disclaimer](#disclaimer) first.
 
 ## Author
 

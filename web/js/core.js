@@ -1,4 +1,4 @@
-/* FresherPilot core: helpers, icons, api, data layer, live telemetry, router, palette, toasts, shell. */
+/* JobKite core: helpers, icons, api, data layer, live telemetry, router, palette, toasts, shell. */
 (() => {
   "use strict";
   const FP = (window.FP = { views: {}, data: { jobs: [], by: new Map, meta: {}, rejected: null, me: null, profile: null, loaded: false }, live: { ok: null, latency: null, status: null, pipeline: null, apply: null, at: 0 }, feed: [] });
@@ -40,6 +40,9 @@
   };
   const I = (name, cls = "") => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ""}</svg>`;
   Object.assign(FP, { I });
+  FP.KITE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3 9 6 6 17l11-3.5zM20 3 6 17M9 6l8 7.5M6 17c-.3 2.2-2.2 1.6-3 4"/></svg>';
+  /* a job link that carries its id, so the extension knows which job the opened tab belongs to */
+  FP.tagUrl = (url, uid) => { try { const u = new URL(url); if (!/^https?:$/.test(u.protocol) || u.searchParams.has("fp_job") || !uid) return url; u.searchParams.set("utm_source", "jobkite"); u.searchParams.set("utm_medium", "app"); u.searchParams.set("fp_job", uid); return u.toString(); } catch { return url; } };
 
   /* ---------------------------------------------------------------- formatting */
   const agoText = (secs) => {
@@ -75,7 +78,7 @@
     requestAnimationFrame(step);
   };
   Object.assign(FP, { agoText, when, clock, fmtDur, postedLabel, avatar, countUp, hue });
-  FP.CATEGORY = { internship: "Internship", not_full_time: "Not full-time", too_senior: "Too senior", needs_postgrad: "Needs Master's/PhD", needs_experience: "Needs 1+ years", non_developer: "Not a developer role", non_software_engineering: "Non-software eng.", off_stack: "Different stack", too_old: "Posted > 3 days ago", other_city: "Other city", other: "Not relevant" };
+  FP.CATEGORY = { internship: "Internship", not_full_time: "Not full-time", too_senior: "Too senior", needs_postgrad: "Needs Master's/PhD", needs_experience: "Needs more experience", too_old: "Posted > 3 days ago", other_city: "Other city", off_target: "Not the work you want", wrong_type: "Not the job type you want", too_junior: "Below your level", low_pay: "Pays less than you want", other: "Not relevant" };
   FP.STATUS = { applied: "Applied", interview: "Interview", offer: "Offer", rejected: "Not selected" };
 
   /* ---------------------------------------------------------------- api */

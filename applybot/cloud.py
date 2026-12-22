@@ -78,14 +78,11 @@ def ai(system: str, user: str, schema: dict) -> list | None:
     return d.get("r")
 
 
-def passwords_for(host: str) -> list[str]:
-    """Passwords to try on a portal: the owner's own (GOOGLE_PASSWORD in .env, read by the local runner) first, then the one derived per portal."""
-    out = []
-    own = os.environ.get("GOOGLE_PASSWORD", "")
-    if own:
-        out.append(own)
-    out.append(password_for(host))
-    return out
+def passwords_for(host: str, old_account: bool = False) -> list[str]:
+    """Passwords for a portal. New accounts and resets: ONLY the one derived for this portal. Until Dec 22 the owner's Google password came first
+    everywhere, sign-up forms of unknown sites included (jobseager.com): it is now tried only on an account saved before that day."""
+    own = os.environ.get("GOOGLE_PASSWORD", "") if old_account else ""
+    return ([own] if own else []) + [password_for(host)]
 
 
 def password_for(domain: str) -> str:

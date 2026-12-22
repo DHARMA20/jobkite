@@ -54,14 +54,12 @@
   const rerender = () => { counts(); renderList(false); };
 
   /* ---------------------------------------------------------------- detail */
-  const fpTag = (url, uid) => { try { const u = new URL(url); if (!/^https?:$/.test(u.protocol) || u.searchParams.has("fp_job") || !uid) return url; u.searchParams.set("utm_source", "fresherpilot"); u.searchParams.set("utm_medium", "app"); u.searchParams.set("fp_job", uid); return u.toString(); } catch { return url; } };
+  const fpTag = FP.tagUrl;
   const KIT = [["cover_letter", "Cover letter"], ["why_hire_me", "Why should we hire you?"], ["about_me", "Tell us about yourself"], ["relevant_project", "Most relevant project"], ["why_this_company", "Why this company / role?"], ["linkedin_note", "LinkedIn connection note"], ["email_subject", "Cold email: subject"], ["email_body", "Cold email: body"]];
   function yearsChip(j) {
-    if (j.open_to_skilled) return `<span class="chip warn" title="${esc("Lists years but says: " + j.open_to_skilled)}">Lists ${j.ai_years >= 1 ? j.ai_years + "+ yrs" : "years"} · skilled freshers OK</span>`;
-    if (j.ai_category === "stretch") return `<span class="chip warn">Stretch · asks 1 yr</span>`;
+    if (j.open_to_skilled) return `<span class="chip warn" title="${esc("Lists years but says: " + j.open_to_skilled)}">Lists ${j.ai_years >= 1 ? j.ai_years + "+ yrs" : "years"} · open to beginners with the skills</span>`;
     if (j.ai_freshers) return `<span class="chip good">Freshers welcome</span>`;
-    if (j.ai_intern_credit) return `<span class="chip warn">1 yr · internships count</span>`;
-    if (typeof j.ai_years === "number") return `<span class="chip ${j.ai_years >= 1 ? "bad" : "warn"}">Needs ${j.ai_years < 1 ? Math.round(j.ai_years * 12) + " months" : j.ai_years + "+ yr"}</span>`;
+    if (typeof j.ai_years === "number") return `<span class="chip">Asks for ${j.ai_years < 1 ? Math.round(j.ai_years * 12) + " months" : j.ai_years + "+ yr"}</span>`;
     return "";
   }
   function why(j) {
@@ -144,7 +142,7 @@
               <label class="field"><span>Sort by</span><select class="select sm" id="sortSel"><option value="newest">Newest posting</option><option value="found">Recently found</option><option value="fit">Best fit</option></select></label>
               <label class="check"><input type="checkbox" id="hp"><span>Include jobs the AI hasn't rated yet</span></label><label class="check"><input type="checkbox" id="hr"><span>Include filtered-out jobs <span class="faint" id="rc"></span></span></label>
               <div class="row"><button class="btn sm" id="markAll">Move all shown out of New</button><button class="btn ghost sm" data-reset>Clear</button></div></div></div></div></div>
-        <div class="seg" id="views" style="align-self:flex-start"></div></div>
+        <div class="row between"><div class="seg" id="views"></div><a class="btn sm" href="#/review" title="New matches one at a time">Review</a></div></div>
         <div class="jmeta" id="meta"></div><div class="jscroll" id="list"></div></section><section class="jdetail" id="detail"></section></div>`;
       listEl = $("#list", root); detEl = $("#detail", root);
       if (params?.[0] && FP.job(params[0])) { S.sel = params[0]; const j = FP.job(params[0]); if (j.application && S.view === "new") S.view = "all"; else if (S.view === "new" && !isNew(j)) S.view = "all"; }

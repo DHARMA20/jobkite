@@ -2,7 +2,7 @@
 (() => {
   const { $, $$, esc, I, n, store, bus, api, toast, avatar, BOARD } = FP;
   const L = FP.live, D = FP.data;
-  const ROUTES = [["now", "Now", "radar"], ["jobs", "Jobs", "briefcase"], ["apply", "Applying", "bolt"], ["settings", "Setup", "settings"], ["profile", "Profile", "user"]];
+  const ROUTES = [["now", "Now", "radar"], ["jobs", "Jobs", "briefcase"], ["apply", "Applying", "bolt"], ["settings", "Setup", "settings"], ["profile", "Profile", "user"], ["review", "Review new jobs", "sparkle"]];
   const TITLES = Object.fromEntries(ROUTES.map((r) => [r[0], r[1]]));
   const ALIAS = { "": "now", home: "now", today: "now", dashboard: "now", system: "now", autoapply: "apply", account: "settings" };
   let current = null;
@@ -18,7 +18,7 @@
     const same = current && current.name === name && FP.views[name].update;
     document.body.classList.remove("show-detail"); current = { name, params };
     $$("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === name || (name === "profile" && a.dataset.nav === "settings") && false));
-    document.title = `${TITLES[name]} · FresherPilot`;
+    document.title = `${TITLES[name]} · JobKite`;
     if (same) return FP.views[name].update(params);
     root.className = "page" + (FP.views[name].full ? " full" : ""); root.innerHTML = ""; root.style.animation = "none"; void root.offsetWidth; root.style.animation = "";
     try { await FP.views[name].mount(root, params); }
@@ -76,7 +76,7 @@
     const tab = (r) => `<a href="#/${r[0]}" data-nav="${r[0]}">${I(r[2])}<span>${r[1]}</span>${r[0] === "jobs" ? '<span class="count" id="navJobs" hidden></span>' : r[0] === "apply" ? '<span class="count warn" id="navApply" hidden></span>' : ""}</a>`;
     document.body.insertAdjacentHTML("afterbegin", `<div class="topload" id="topload"><i></i></div>
       <header class="bar">
-        <a class="brand" href="#/now"><span class="logo"><svg viewBox="0 0 24 24"><path d="M12 3 4 14h6l-1 7 9-12h-6z"/></svg></span><span>FresherPilot</span></a>
+        <a class="brand" href="#/now"><span class="logo"><svg viewBox="0 0 24 24"><path d="M20 3 9 6 6 17l11-3.5zM20 3 6 17M9 6l8 7.5M6 17c-.3 2.2-2.2 1.6-3 4"/></svg></span><span>JobKite</span></a>
         <nav class="tabs" aria-label="Main">${ROUTES.slice(0, 3).map(tab).join("")}</nav>
         <span class="sp"></span>
         <span class="conn" id="conn"></span>
@@ -127,7 +127,7 @@
   document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#palette") ? $("#palette").remove() : FP.palette(); } });
 
   /* ---------------------------------------------------------------- start-up */
-  const LOGO = '<svg viewBox="0 0 24 24"><path d="M12 3 4 14h6l-1 7 9-12h-6z"/></svg>';
+  const LOGO = FP.KITE;
   FP.start = async () => {
     const boot = document.createElement("div"); boot.className = "boot"; boot.innerHTML = `<div class="boot-in"><div class="logo">${LOGO}</div><div class="muted" id="bootSub">Starting up…</div></div>`; document.body.appendChild(boot);
     buildShell();
@@ -139,7 +139,13 @@
     } catch (e) { $("#bootSub").innerHTML = `Couldn't reach the app: ${esc(e.message)}<br><button class="btn" style="margin-top:14px" onclick="location.reload()">Try again</button>`; return; }
     const u = (D.me || {}).user || {}; $("#userName").textContent = u.username || "Account"; $("#userAv").innerHTML = avatar(u.username || "U", "sm");
     const me = D.me || {}, setup = me.setup || {}, missing = [!setup.ai_key && "an AI key (free from Groq)", !setup.resume && "your resume"].filter(Boolean);
-    if (missing.length) $("#banners").innerHTML = `<div style="max-width:var(--max);margin:16px auto 0;padding:0 20px"><div class="notice warn">${I("alert")}<div class="grow"><b>One more step:</b> add ${missing.join(" and ")} so the AI can pick the jobs that fit you.</div><a class="btn sm" href="/onboarding">Finish setup</a></div></div>`;
+    if (me.demo) $("#banners").innerHTML = `<div class="demo-bar"><b>Demo.</b> Every person, company and job here is invented, and nothing is sent anywhere. To use it for real, close this and start JobKite without <code>--demo</code>.</div>`;
+    else if (missing.length) $("#banners").innerHTML = `<div style="max-width:var(--max);margin:16px auto 0;padding:0 20px"><div class="notice warn">${I("alert")}<div class="grow"><b>One more step:</b> add ${missing.join(" and ")} so the AI can pick the jobs that fit you.</div><a class="btn sm" href="/setup">Finish setup</a></div></div>`;
+    else api("/api/setup", { quiet: true }).then((s) => {   // how much of the system is switched on; gone at 100%
+      if (s.percent >= 100 || !$("#conn")) return;
+      const a = document.createElement("a"); a.className = "chip"; a.href = "/setup"; a.title = "See what else can be switched on"; a.textContent = `${s.percent}% switched on`;
+      $("#conn").before(a);
+    }).catch(() => {});
     if (me.extension_token && FP.hasExtension()) FP.toExtension({ type: "jf-set-token", token: me.extension_token }).catch(() => {});
     // an extension older than the app's copy reloads itself once (Chrome never updates an unpacked extension on its own)
     if (FP.hasExtension()) api("/api/extension/version", { quiet: true }).then((v) => {

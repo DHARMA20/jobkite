@@ -1,4 +1,4 @@
-// FresherPilot Cloud: reads job sources, AI-checks new jobs with your Groq keys and sends Telegram alerts,
+// JobKite Cloud: reads job sources, AI-checks new jobs with your Groq keys and sends Telegram alerts,
 // all on Cloudflare, so alerts keep coming while the laptop is off.
 //
 // Hand-over with the laptop app: the app sends a heartbeat every few minutes. While it's fresh, the Worker
@@ -102,33 +102,64 @@ async function setState(env, k, v) {
 
 // ---------------------------------------------------------------- same rules as the laptop app
 
-function titleExcluded(title) {  // llm_filter.title_excluded
-  let t = " " + String(title || "").toLowerCase().replace(/[(),|/]/g, " ") + " ";
-  t = t.replace(/\s+/g, " ");
-  const onStack = (CONFIG.on_stack_words || []).some((w) => new RegExp("(?<![a-z])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(t));
-  for (const [cat, words0] of Object.entries(CONFIG.title_exclude)) {
-    let words = words0;
-    if (cat === "off_stack") { if (onStack) continue; words = CONFIG.off_stack || []; }
-    for (const w of words) if (t.includes(w)) return [cat, w.trim()];
-  }
-  if (new RegExp(CONFIG.title_architect).test(t)) return ["too_senior", "architect"];
-  if (!onStack && !new RegExp(CONFIG.title_soft_skip).test(t)) {
-    for (const [cat, words] of Object.entries(CONFIG.title_exclude_soft || {}))
-      for (const w of words) if (new RegExp("(?<![a-z])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(t)) return [cat, w.trim()];
-  }
-  const m = String(title || "").match(new RegExp(CONFIG.title_years, "i"));
-  if (m && parseFloat(m[1]) >= CONFIG.title_years_min) return ["needs_experience", m[0]];
-  const lv = CONFIG.title_level ? String(title || "").match(new RegExp(CONFIG.title_level)) : null;  // Wipro "DEVELOPER L3": L3+ = experienced
-  if (lv) return ["needs_experience", lv[0]];
+// ---------------------------------------------------------------- the person's own brief (jobkite/jobs/brief.py; keep in sync)
+const B = CONFIG.brief, LEVELS = ["entry", "mid", "senior", "lead"];
+const isNum = (x) => typeof x === "number" && !Number.isNaN(x);
+const TITLE_YEARS = /(\d+(?:\.\d+)?)\s*(?:\+\s*)?(?:(?:-|\u2013|to)\s*\d+\s*)?(?:yrs|years|year|yr)\b/i;
+function briefTitle(title) {
+  const t = String(title || "").toLowerCase().replace(/[(),|/]/g, " ").replace(/\s+/g, " "), keep = B.keep_pattern && new RegExp(B.keep_pattern).test(t);
+  for (const [cat, pattern] of B.title_patterns) { const m = t.match(new RegExp(pattern)); if (m && !(cat === "off_target" && keep)) return [cat, `Title contains "${m[0]}"`]; }
+  const y = String(title || "").match(TITLE_YEARS); if (y && parseFloat(y[1]) > B.max_years && B.max_years < 40 && !(B.years < 1 && t.includes("fresher"))) return ["needs_experience", y[0]];
   return null;
 }
-
-// llm_filter.ai_reads_years_posts: a post that lists years ("3-5 yrs") is no longer rejected free: the AI (facts.fresh) reads it,
-// unless the title says Senior/Lead/... or the setting is off (a keyword list misses rewordings such as "0 experience allowed").
-function aiReadsYearsPosts(job) {
-  if (CONFIG.skilled_freshers === false) return false;
-  if (/\b(?:senior|sr|lead|principal|staff|head|director|manager|architect)\b/i.test(String(job.title || ""))) return false;
-  return String(job.description || "").length >= 80;
+function topPay(job) {
+  const t = String(job.salary || "").toLowerCase().replace(/,/g, ""), nums = (t.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+  if (!nums.length) return 0;
+  if (/lpa|lakh|lac/.test(t)) return Math.max(0, ...nums.filter((n) => n <= 200));
+  const big = nums.filter((n) => n >= 1000);
+  if (big.length && /month|\/mo\b/.test(t)) return Math.max(...big) * 12 / 100000;
+  if (big.length && /year|annum|\bpa\b|p\.a/.test(t)) return Math.max(...big) / 100000;
+  return 0;
+}
+function briefPlace(job) {
+  const loc = String(job.location || "").toLowerCase(), has = B.city_words.some((w) => loc.includes(w));
+  if (FOREIGN && FOREIGN.test(loc) && !loc.includes("india") && !has) return false;
+  const remote = new RegExp(CONFIG.wfh_regex).test(loc), vague = new RegExp(CONFIG.vague_regex).test(loc);
+  if (B.remote === "only") return remote || vague;
+  if (remote) return B.remote === "yes" || has;
+  return !B.city_words.length || has || vague || new RegExp(CONFIG.state_only_regex).test(loc) || NATIONWIDE.test(loc);
+}
+const platformYears = (job) => { const m = String(job.experience || "").match(/^\s*(\d+(?:\.\d+)?)\s*(?:-\s*\d+\s*|\+\s*)years/i); return m ? parseFloat(m[1]) : null; };
+const upperYears = (text) => { const m = String(text || "").match(/\d+(?:\.\d+)?\s*(?:-|\u2013|to)\s*(\d+(?:\.\d+)?)\s*\+?\s*(?:years|year|yrs|yr)/i); return m ? parseFloat(m[1]) : null; };
+const briefTextYears = (job) => (/^\s*0(?:\.\d+)?\s*(?:-|\u2013|to)\s*\d/.test(String(job.experience || "")) ? null : explicitYears(job.description));
+function briefBoard(job) {
+  const hit = briefTitle(job.title); if (hit) return hit;
+  const pay = topPay(job); if (B.min_pay_lpa && pay && pay < B.min_pay_lpa) return ["low_pay", `Pays up to ${pay} LPA`];
+  const beginnerOk = B.years < 1 && FRESH_TEXT.test(String(job.description || "")), asked = platformYears(job), top = upperYears(job.experience), text = briefTextYears(job);
+  if (asked !== null && asked > B.max_years && !beginnerOk) return ["needs_experience", String(job.experience)];
+  if (top !== null && top < B.min_years) return ["too_junior", String(job.experience)];
+  if (text !== null && text >= 3 && text > B.max_years && !beginnerOk) return ["needs_experience", `The post asks for ${text}+ years`];
+  return null;
+}
+const LEVEL_WORD = /senior|\bsr\b|lead|principal|staff|manager|head|director|architect|chief|\b(?:ii|iii|iv)\b/i;
+const LEVEL_PROOF = /\d+\s*\+?\s*(?:-|\u2013|to)?\s*\d*\s*(?:years?|yrs?)|\bsenior\b|\blead\b|principal|experienced|expert|seasoned|mid[- ]level/i;
+function briefDecide(f, job) {
+  const kind = f.employment_type === "internship_then_full_time" || /internship/i.test(String(job.experience || "")) ? "internship" : f.employment_type;
+  if (kind && kind !== "unclear" && !B.types.includes(kind)) return ["reject", "wrong_type"];
+  const years = isNum(f.min_years_required) ? f.min_years_required : null, freshOk = B.years < 1 && !!f.freshers_welcome, proof = String(f.experience_evidence || "");
+  if (!freshOk) for (const asked of [years, platformYears(job), years === null ? briefTextYears(job) : null]) if (asked !== null && asked > B.max_years) return ["reject", "needs_experience"];
+  const lo = LEVELS.indexOf(B.levels[0]), hi = LEVELS.indexOf(B.levels[B.levels.length - 1]), level = { entry: 0, mid: 1, senior: 2, lead_or_manager: 3 }[f.seniority];
+  if (years === null && level !== undefined) {
+    if (level > hi && !freshOk && (level === 3 || LEVEL_WORD.test(String(job.title || "")) || LEVEL_PROOF.test(proof))) return ["reject", "too_senior"];
+    if (level < lo) return ["reject", "too_junior"];
+  }
+  if (years === null && hi === 0 && !freshOk && /mid-senior/i.test(String(job.experience || ""))) return ["reject", "too_senior"];
+  if (B.min_years) {
+    const tops = [upperYears(job.experience), upperYears(proof)].filter((x) => x !== null), low = !tops.length || Math.max(...tops) < B.min_years;
+    if (low && (years !== null ? years < B.min_years : B.min_years >= 2 && !!f.freshers_welcome)) return ["reject", "too_junior"];
+  }
+  if (f.needs_postgrad && !B.postgrad) return ["reject", "needs_postgrad"];
+  return ["keep", "ok"];
 }
 
 function blockedCompany(company) {  // llm_filter.blocked_company: all words of an entry appear in the name
@@ -140,71 +171,55 @@ function blockedCompany(company) {  // llm_filter.blocked_company: all words of 
   return "";
 }
 
-function boardReject(job) {  // llm_filter._board_reject (stretch jobs off)
+// llm_filter.wrong_batch (Dec 17): "2027 batch only" posts are not for a user who passes out in another year. Keep in sync with Python.
+const OWNER_PASSOUT = Number(CONFIG.passout_year) || new Date().getFullYear();
+const BATCH_KEY = /batch|pass[- ]?outs?|passing[- ]?out|passed[- ]?out|pass(?:ed)? out|graduat|grads?\b|class of|alumni|\byop\b|year of (?:passing|graduation)|eligible|b\.?tech|m\.?tech|\bbca\b|\bmca\b|b\.?sc/i;
+const BATCH_STRONG = /batch|pass[- ]?outs?|passing[- ]?out|passed[- ]?out|pass(?:ed)? out|class of|\byop\b|year of (?:passing|graduation)/i;
+const OR_EARLIER = /or (?:earlier|before|prior)|and (?:earlier|before|prior)|onwards|and above|\bupto\b|\bup to\b/i;
+function wrongBatch(job) {
+  const text = `${job.title || ""}\n${job.description || ""}`;
+  const years = new Set();
+  let strong = false;
+  const re = /(?<!\d)(20[12]\d)(?:\s*(?:-|\u2013|\u2014|to|\/|,|&|and|or)\s*(20[12]\d))*(?!\d)/gi;
+  let m;
+  while ((m = re.exec(text))) {
+    const around = text.slice(Math.max(0, m.index - 45), m.index + m[0].length + 45);
+    if (/[A-Za-z\/_]-$|\/$|_$/.test(text.slice(Math.max(0, m.index - 2), m.index)) || ["/", "_"].includes(text.charAt(m.index + m[0].length))) continue;
+    if (!BATCH_KEY.test(around)) continue;
+    if (/experience|exp\b|founded|since|established|copyright|\u00a9/i.test(text.slice(Math.max(0, m.index - 20), m.index + m[0].length + 5))) continue;
+    let nums = (m[0].match(/(?<!\d)20[12]\d(?!\d)/g) || []).map(Number);
+    if (nums.length >= 2 && /-|\u2013|\u2014|\bto\b/.test(m[0])) {
+      const lo = Math.min(...nums), hi = Math.max(...nums);
+      nums = []; for (let y = lo; y <= hi; y++) nums.push(y);
+    }
+    if (OR_EARLIER.test(around) && Math.min(...nums) <= OWNER_PASSOUT) nums.push(OWNER_PASSOUT);
+    nums.forEach((y) => years.add(y));
+    strong = strong || BATCH_STRONG.test(around);
+  }
+  if (!years.size || years.has(OWNER_PASSOUT)) return "";
+  if (Math.max(...years) > OWNER_PASSOUT || strong) return `Only ${[...years].sort().join("/")} passouts are named (you pass out in ${OWNER_PASSOUT})`;
+  return "";
+}
+
+function boardReject(job) {  // llm_filter._board_reject
   const blocked = blockedCompany(job.company);
   if (blocked) return ["blocked_company", `Blocked company: ${blocked}`];
-  const words = titleExcluded(job.title);
-  if (words) return words;
+  const wb = B.years < 1 ? wrongBatch(job) : "";
+  if (wb) return ["wrong_batch", wb];
   const level = String(job.experience || "");
-  if (job.source === "LinkedIn" && /director|executive/i.test(level)) return ["too_senior", "LinkedIn level"];
+  if (job.source === "LinkedIn" && /director|executive/i.test(level) && !B.levels.includes("lead")) return ["too_senior", "LinkedIn level"];
   // Never alerted anyway (older than posted_within_days): skip the AI. Nov 5: ~3 of 4 Naukri feed items were
   // recruiter-refreshed listings 15-30+ days old (109 approved-but-old in a day).
   if (job.posted_days != null && +job.posted_days > CONFIG.posted_within_days) return ["too_old", `posted ${job.posted_days} days ago`];
-  const m = level.match(/^\s*(\d+(?:\.\d+)?)\s*(?:-\s*\d+\s*|\+\s*)years/i);
-  if (m && parseFloat(m[1]) >= CONFIG.reject_from_years + (CONFIG.stretch_jobs ? 1 : 0)) {
-    if (aiReadsYearsPosts(job)) return null;  // the AI reads the post: "3-5 yrs" may still welcome freshers
-    return ["needs_experience", level];
-  }
-  // Nov 16: the post itself states PRE_AI_YEARS_MIN+ years and nothing welcomes freshers: decide() rejects it after the AI
-  // call anyway (llm_filter._board_reject has the same rule; back-test: 34% of AI-checked jobs skip the AI)
-  if (!/^\s*0(?:\.\d+)?\s*(?:-|–|to)\s*\d/.test(level)) {
-    const ey = explicitYears(job.description);
-    if (ey !== null && ey >= 3 && !FRESH_TEXT.test(String(job.description || "")) && !FRESH_TITLE.test(String(job.title || "")))
-      return ["needs_experience", `The post asks for ${ey}+ years`];
-  }
-  return null;
+  return briefBoard(job);
 }
 
 const EMP = { ft: "full_time", intern: "internship", intern_ft: "internship_then_full_time", contract: "contract", part: "part_time", freelance: "freelance", unclear: "unclear" };
 const SEN = { entry: "entry", mid: "mid", senior: "senior", lead: "lead_or_manager", unclear: "unclear" };
-const ROLE = { dev: "software_development", aiml: "ai_ml_data", devops: "devops_sre_cloud", qa_auto: "qa_automation", qa_manual: "qa_manual", support: "it_support", bpo: "customer_support_bpo", sales: "sales_marketing", non_sw: "non_software_engineering", other: "other_non_developer" };
-const ALLOWED_ROLES = new Set(["software_development", "ai_ml_data", "devops_sre_cloud", "qa_automation"]);
-
-function decide(f, job) {  // llm_filter.decide
-  const freshers = !!f.freshers_welcome, years = f.min_years_required, level = String(job.experience || "");
-  const platformMin = level.match(/^\s*(\d+)\s*-\s*\d+\s*years/i);
-  if (["internship", "internship_then_full_time"].includes(f.employment_type) || /internship/i.test(level)) return ["reject", "internship"];
-  if (!["full_time", "unclear"].includes(f.employment_type)) return ["reject", "not_full_time"];
-  const rf = CONFIG.reject_from_years;
-  const low = typeof years === "number" && years < rf;
-  // Nov 14: the AI's "evidence" counts only when it speaks of years or seniority (llm_filter.decide)
-  const evReal = /\d+\s*\+?\s*(?:-|\u2013|to)?\s*\d*\s*(?:years?|yrs?)|\bsenior\b|\blead\b|principal|experienced|expert|seasoned|mid[- ]level/i.test(String(f.experience_evidence || ""));
-  const guess = ["mid", "senior"].includes(f.seniority) && (years === null || years === undefined) && !evReal &&
-    !/senior|lead|principal|staff|manager|head|architect|\b(?:ii|iii|iv|2|3|4)\s*$/i.test(String(job.title || ""));  // model's guess from a short post: let the fit check judge
-  if (!["entry", "unclear"].includes(f.seniority) && !guess && !(f.seniority === "mid" && (freshers || low))) return ["reject", "too_senior"];
-  if (/director|executive/i.test(level)) return ["reject", "too_senior"];
-  // Nov 14 (later): "Mid-Senior" rejects unless freshers are welcome or years < the limit (llm_filter.decide: IBM sent experienced roles)
-  const freshOk = freshers && (String(f.experience_evidence || "").trim() || FRESH_TEXT.test(String(job.description || "")) || FRESH_TITLE.test(String(job.title || "")));
-  if (/mid-senior/i.test(level) && !(freshOk || low)) return ["reject", "too_senior"];
-  if (f.needs_postgrad) return ["reject", "needs_postgrad"];  // required Master's/PhD (llm_filter.decide)
-  if (!ALLOWED_ROLES.has(f.role_type)) return ["reject", f.role_type === "non_software_engineering" ? "non_software_engineering" : "non_developer"];
-  const ey = /^\s*0(?:\.\d+)?\s*(?:-|\u2013|to)\s*\d/.test(level) ? null : explicitYears(job.description);
-  if (ey !== null && !FRESH_TEXT.test(String(job.description || "")) && !FRESH_TITLE.test(String(job.title || "")) &&
-      !(freshers && String(f.experience_evidence || "").trim())) return ["reject", "needs_experience"];  // the text states 2+ years, nothing welcomes freshers
-  if (!freshers) {
-    if (typeof years === "number" && years >= rf) return ["reject", "needs_experience"];
-    if (platformMin && parseInt(platformMin[1], 10) >= rf) return ["reject", "needs_experience"];
-    // the post says "N+ years" and the AI missed it (llm_filter.explicit_years); fresher-titled posts are left to the AI
-    if (!low && ey !== null && !/fresher|trainee|graduate|entry|junior|intern|campus|apprentice/i.test(String(job.title || ""))) return ["reject", "needs_experience"];
-  }
-  return ["keep", "ok"];
-}
-
 const YEARS_RE = /(\d+(?:\.\d+)?)\s*\+?\s*(?:(?:-|–|to)\s*(\d+(?:\.\d+)?))?\s*\+?\s*(?:years?|yrs?)\b/gi;
 const YEARS_SOFT = /less than|up to|upto|under|below|maximum|max\.?|within|preferred|desirable|good to have|nice to have|a plus|bonus|warrant|guarantee|duration|contract of|bond|service agreement|since|founded|established|over the (?:last|past)|for the (?:last|past)|over|more than|collective|anniversar|history|legacy|decades?|we have|we've|\bage\b/i;
 // llm_filter.has_fresher_text: "freshers_welcome" is trusted only when the post's own words show it (PMGlide FDE: AI said fresh with no evidence, text said 5+ years)
 const FRESH_TEXT = /fresher|fresh graduate|new grad|recent graduates?|0\s*(?:-|\u2013|to)\s*[12](?:\.\d)?\+?\s*(?:years|yrs|year)|no (?:prior |previous |relevant )?experience|experience (?:is )?(?:not|isn.t) (?:required|necessary|needed)|entry[- ]level|campus|trainee|graduate engineer|early career|class of 20|20\d\d (?:batch|graduates?|grads)|(?:batch|passing out|pass[- ]?out) (?:of )?20\d\d|year of (?:graduation|passing)|0 experience/i;
-const FRESH_TITLE = /fresher|trainee|graduate|entry|junior|intern|campus|apprentice|early career/i;
 function explicitYears(text) {  // llm_filter.explicit_years: smallest "N years" experience the text requires (>= 2), else null
   const t = String(text || "").replace(/\s+/g, " ");
   const found = [];
@@ -241,7 +256,6 @@ async function looseKeys(job) {
 }
 const uidOf = (job) => `${job.source}:${job.id}`;
 
-const REMOTE = new RegExp(CONFIG.remote_regex, "i");
 const NATIONWIDE = new RegExp(CONFIG.nationwide_regex || "$^", "i");
 const FOREIGN = CONFIG.foreign_regex ? new RegExp(CONFIG.foreign_regex, "i") : null;
 function payLpa(job) {  // apify_jobs.pay_lpa
@@ -261,25 +275,12 @@ function payLpa(job) {  // apify_jobs.pay_lpa
   return 0;
 }
 function locationLane(job) {  // apify_jobs.location_lane
+  if (briefPlace(job)) return "near";
   const loc = String(job.location || "").toLowerCase();
-  if (CONFIG.accept_words.some((w) => loc.includes(w)) || new RegExp(CONFIG.vague_regex).test(loc) || new RegExp(CONFIG.state_only_regex).test(loc)) return "near";
-  if (FOREIGN && FOREIGN.test(loc) && !loc.includes("india")) return "";
-  if (NATIONWIDE.test(loc) && !new RegExp(CONFIG.wfh_regex).test(loc)) return "near";
-  if (targetCompany(job.company) || (CONFIG.far_min_lpa && !new RegExp(CONFIG.wfh_regex).test(loc) && payLpa(job) >= CONFIG.far_min_lpa)) return "far";
-  return "";
+  if (B.remote === "only" || (FOREIGN && FOREIGN.test(loc) && !loc.includes("india"))) return "";
+  return targetCompany(job.company) || (CONFIG.far_min_lpa && !new RegExp(CONFIG.wfh_regex).test(loc) && payLpa(job) >= CONFIG.far_min_lpa) ? "far" : "";
 }
-function inWantedLocation(job) {  // apify_jobs.in_wanted_location: unknown / "India"-only locations stay
-  if ((CONFIG.accept_words || []).length) return locationLane(job) !== "";
-  const words = CONFIG.city_words || [];
-  const loc = String(job.location || "").toLowerCase();
-  if (!words.length && !CONFIG.remote_ok) return !(FOREIGN && FOREIGN.test(loc) && !loc.includes("india"));  // anywhere in India
-  if (!loc.trim() || ["india", "in"].includes(loc.trim().replace(/^[ ,]+|[ ,]+$/g, ""))) return true;
-  // "United States, Remote" / "Berlin, Remote" is not remote for you (apify_jobs._FOREIGN, back-tested)
-  if (FOREIGN && FOREIGN.test(loc) && !loc.includes("india") && !words.some((w) => loc.includes(w))) return false;
-  if (CONFIG.remote_ok && REMOTE.test(loc)) return true;
-  if (NATIONWIDE.test(loc)) return true;  // "PAN India", "Across India", "Virtual Drive": open to every city
-  return words.some((w) => loc.includes(w));
-}
+const inWantedLocation = (job) => locationLane(job) !== "";
 
 // ---------------------------------------------------------------- storing what was read
 
@@ -452,7 +453,7 @@ async function srcTelegram(env, b) {
 // the Telegram channel re-posts it (the channel is an hourly drip, ~1 post at :00-:10 IST; IBM Associate System Engineer: blog
 // 04:53 UTC, Telegram 06:59; Capgemini / Accenture +7.5 h; ServiceNow +9 h). Jobs are stored like Telegram ones (source
 // "Telegram", id "blog:<post id>"); the later Telegram repost of the same blog link is dropped in srcTelegram (seen "blogurl:<link>").
-const BLOG_API = "https://freshershunt.in/wp-json/wp/v2/posts?per_page=15&_fields=id,date_gmt,link,title";
+const BLOG_API = (CONFIG.blog_feeds || [])[0] || "";   // only for people who follow that channel
 const BLOG_TYPE = /\b(off[\s-]?campus|internship|work from home|apprentice(?:ship)?|graduate|young|recruitment|hiring|careers?|associate|trainee|software|senior|junior|entry|fresher|engineer|developer|analyst|hackathon|codevita|hackquest)\b/i;
 const BLOG_CITY = /\b(bengaluru|bangalore|hyderabad|pune|mumbai|chennai|gurgaon|gurugram|noida|delhi|kolkata|ahmedabad|jaipur|kochi|coimbatore|indore|chandigarh|remote|work from home|pan india|multiple cities|\d+ cities)\b/gi;
 const BLOG_MAX_AGE = 36 * 3600 * 1000;
@@ -478,6 +479,7 @@ function blogJob(p, blog) {
 }
 
 async function srcBlog(env, b) {
+  if (!BLOG_API) return 0;
   const r = await b.fetch(BLOG_API, { headers: { "User-Agent": UA } });
   if (!r.ok) return 0;
   const posts = await r.json();
@@ -510,13 +512,14 @@ async function srcBlog(env, b) {
 async function srcLinkedIn(env, b) {
   if (now() < (await getState(env, "li_backoff", 0))) return 0;
   const searches = CONFIG.li_searches;
+  if (!searches.length) return 0;
   const i = (await getState(env, "li_i", 0)) % searches.length;
   const [q, place] = searches[i];
   const lastAll = await getState(env, "li_last", {});
   const key = `${q}@${place}`;
   const since = lastAll[key] ? Math.min(CONFIG.catchup_days * 86400, Math.max(900, Math.round((now() - lastAll[key]) / 1000) + 300))
                              : CONFIG.posted_within_days * 86400;
-  const params = new URLSearchParams({ keywords: q, location: place === "Remote" ? "India" : place, f_TPR: `r${since}`, f_JT: "F", sortBy: "DD" });
+  const params = new URLSearchParams({ keywords: q, location: place === "Remote" ? "India" : place, f_TPR: `r${since}`, f_JT: CONFIG.li_types || "F", sortBy: "DD" });
   if (place === "Remote") params.set("f_WT", "2");
   const backoff = () => setState(env, "li_backoff", now() + 20 * 60 * 1000);
   // Results are newest first: read pages until one holds a job already seen (the rest is older).
@@ -548,7 +551,7 @@ async function srcLinkedIn(env, b) {
     const job = { id: c.id, source: "LinkedIn", title: c.title, company: c.company,
                   location: place === "Remote" ? remoteLoc(c.location) : c.location, posted: c.posted,
                   posted_days: daysAgo(c.posted), url: `https://www.linkedin.com/jobs/view/${c.id}/`, experience: "Not specified", description: "" };
-    if (titleExcluded(c.title)) { jobs.push(job); continue; }  // rejected by its title, never opened
+    if (briefTitle(c.title)) { jobs.push(job); continue; }  // rejected by its title, never opened
     if (blocked || b.left <= 12) { unfinished = true; continue; }
     const d = await b.fetch(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${c.id}`, { headers: { "User-Agent": UA } });
     if (d.status === 429 || d.status === 999) { blocked = unfinished = true; await backoff(); continue; }
@@ -575,6 +578,7 @@ async function srcLinkedIn(env, b) {
 const INDIA = new RegExp(CONFIG.india_regex, "i");
 async function srcCareers(env, b) {
   const pages = CONFIG.career_pages;
+  if (!pages.length) return 0;   // switched off in the setup
   let i = (await getState(env, "car_i", 0)) % pages.length;
   const jobs = [];
   for (let n = 0; n < 2; n++, i = (i + 1) % pages.length) {
@@ -685,20 +689,21 @@ async function srcInternshala(env, b) {
   // the listing isn't sorted by date: only jobs from the catch-up window
   const fresh = cards.filter((c) => !known.has(uidOf(c)) && (c.posted_days === null || c.posted_days <= CONFIG.catchup_days));
   for (const c of fresh) {
-    if (titleExcluded(c.title) || b.left <= 12) continue;
+    if (briefTitle(c.title) || b.left <= 12) continue;
     const d = await b.fetch(c.url, { headers: { "User-Agent": UA } });
     if (d.ok) {
       const h = await d.text();
       c.description = decode((h.split('class="internship_details')[1] || "").split(/class="(?:activity_section|buttons_container)/)[0].replace(/^[^>]*>/, "")).slice(0, 6000);
     }
   }
-  return addJobs(env, fresh.filter((c) => c.description || titleExcluded(c.title)));
+  return addJobs(env, fresh.filter((c) => c.description || briefTitle(c.title)));
 }
 
 // Wellfound public role pages (job data in __NEXT_DATA__): two pages per step; blocked = 3 h pause.
 async function srcWellfound(env, b) {
   if (now() < (await getState(env, "wf_backoff", 0))) return 0;
   const pages = CONFIG.wellfound_pages;
+  if (!pages.length) return 0;
   let i = (await getState(env, "wf_i", 0)) % pages.length;
   const jobs = [];
   for (let n = 0; n < 2; n++, i = (i + 1) % pages.length) {
@@ -755,7 +760,7 @@ function apifyJobsDue(st, env) {
     const key = `li:${place}`;
     if (t - (last[key] || 0) >= 3 * 3600 * 1000) due.push({ key, share: 0.45 / 8 / CONFIG.linkedin_apify.places.length, place });
   }
-  if (t - (last.indeed || 0) >= 8 * 3600 * 1000) due.push({ key: "indeed", share: 0.2 / 3 });
+  if (CONFIG.indeed_on !== false && t - (last.indeed || 0) >= 8 * 3600 * 1000) due.push({ key: "indeed", share: 0.2 / 3 });
   return due.sort((a, b) => (last[a.key] || 0) - (last[b.key] || 0));  // longest waiting first
 }
 
@@ -806,8 +811,7 @@ async function srcApify(env, b) {
     if (info.defaultDatasetId) {
       const items = await (await b.fetch(`${APIFY}/datasets/${info.defaultDatasetId}/items?clean=true&offset=${run.offset || 0}&limit=60`, auth)).json();
       const list = Array.isArray(items) ? items : [];
-      const notTech = new RegExp(CONFIG.naukri_not_tech, "i");
-      const jobs = key.startsWith("naukri") ? list.filter((x) => x.title && x.jobId && !isNaukriIntern(x) && !notTech.test(x.functionalArea || "")).map(mapNaukri)
+      const jobs = key.startsWith("naukri") ? list.filter((x) => x.title && x.jobId && (!isNaukriIntern(x) || B.types.includes("internship"))).map(mapNaukri)
                  : key === "indeed" ? list.filter((x) => x.title).map(mapIndeed)
                  : list.filter((x) => x.title).map(mapLinkedIn).map((j) => key === "li:Remote" ? { ...j, location: remoteLoc(j.location) } : j);
       added = await addJobs(env, jobs);
@@ -1048,7 +1052,7 @@ async function groq(env, b, system, user, schema, name, allowEmpty = false, effo
 
 // Same post on another board / a repost: reuse the earlier AI answer instead of paying again (measured: ~23% of
 // facts calls were title|company repeats). Same idea as the laptop's _same_post: only a near-identical description
-// counts (reposts 0.97-0.99, other openings 0.04-0.50); decide() still runs on the NEW job (its location/board rules).
+// counts (reposts 0.97-0.99, other openings 0.04-0.50); briefDecide() still runs on the NEW job (its location/board rules).
 function postGrams(text) {
   const t = String(text || "").toLowerCase().replace(/\s+/g, " ").trim();
   const w = (t.length > 2400 ? t.slice(0, 1500) + " " + t.slice(-900) : t).split(" "), grams = new Set();   // a copy with another ENDING ("not for freshers") is another post
@@ -1090,7 +1094,8 @@ async function tellBot(env, b, j, text) {
 
 // llm_filter._read_rest / merge_rest: the sentences the first check did not see, read once (NVIDIA first), counted only with a real quote.
 const REST_EMP = { ft: "full_time", pt: "part_time", con: "contract", int: "internship", int_ft: "internship_then_full_time" };
-const BEST_CASE = { employment_type: "full_time", min_years_required: 0, freshers_welcome: true, seniority: "entry", needs_postgrad: false, experience_evidence: "freshers welcome" };
+const BEST_CASE = { employment_type: B.types[0], min_years_required: B.min_years || 0, freshers_welcome: B.years < 1, seniority: B.levels[0],
+  needs_postgrad: false, experience_evidence: B.years < 1 ? "freshers welcome" : "" };
 function quoteIn(q, text) {
   const n = (s) => (String(s || "").toLowerCase().match(/[a-z0-9]+/g) || []).join(" ");
   const a = n(q);
@@ -1131,7 +1136,7 @@ async function confirmWordy(env, b, rows, verdicts) {
   const todo = [...rows.keys()].filter((i) => {
     const v = verdicts[i];
     return v && !v.reused && typeof v.f.min_years_required === "number" && v.f.min_years_required >= 1 && !num.test(v.f.experience_evidence || "")
-      && decide(v.f, rows[i]).join() !== decide(plain(v.f), rows[i]).join();
+      && briefDecide(v.f, rows[i]).join() !== briefDecide(plain(v.f), rows[i]).join();
   });
   if (!todo.length || b.left < 12) return;
   let says = {};
@@ -1141,7 +1146,7 @@ async function confirmWordy(env, b, rows, verdicts) {
   } catch { /* not confirmed */ }
   todo.forEach((i, k) => {
     if (["rules_out_no_experience", "years_required"].includes(says[k + 1])) return;
-    const f = plain(verdicts[i].f), [decision, category] = decide(f, rows[i]);
+    const f = plain(verdicts[i].f), [decision, category] = briefDecide(f, rows[i]);
     verdicts[i] = { ...verdicts[i], f, decision, category };
   });
 }
@@ -1150,7 +1155,7 @@ async function readRest(env, b, rows, verdicts) {
   const todo = [];
   rows.forEach((j, i) => {
     const v = verdicts[i];
-    if (!v || v.reused || decide({ ...v.f, ...BEST_CASE }, j)[0] !== "keep") return;
+    if (!v || v.reused || briefDecide({ ...v.f, ...BEST_CASE }, j)[0] !== "keep") return;
     const rest = splitJd(j.description, CONFIG.jd_chars || 1700)[1];
     if (rest.length >= 40) todo.push([i, rest.slice(0, 12000)]);
   });
@@ -1172,7 +1177,7 @@ async function readRest(env, b, rows, verdicts) {
     } catch { /* the first answer stands */ }
   }));
   // llm_filter._confirm_rest: a change of decision needs a second reader who sees only the quoted sentence
-  const flips = changed.filter(([i, m]) => m.rest === "changed" && decide(m, rows[i]).join() !== decide(verdicts[i].f, rows[i]).join());
+  const flips = changed.filter(([i, m]) => m.rest === "changed" && briefDecide(m, rows[i]).join() !== briefDecide(verdicts[i].f, rows[i]).join());
   let says = {};
   if (flips.length && b.left >= 12) try {
     const res = await groq(env, b, CONFIG.confirm_prompt, flips.map(([, m], k) => `${k + 1}. ${m.rest_quote}`).join("\n"), CONFIG.confirm_schema, "rest_confirm");
@@ -1181,7 +1186,7 @@ async function readRest(env, b, rows, verdicts) {
   for (const [i, m] of changed) {
     const k = flips.findIndex(([x]) => x === i);
     const f = k >= 0 && !claimsOf(verdicts[i].f, m).has(says[k + 1]) ? { ...verdicts[i].f, rest: "not confirmed" } : m;
-    const [decision, category] = decide(f, rows[i]);
+    const [decision, category] = briefDecide(f, rows[i]);
     verdicts[i] = { ...verdicts[i], f, decision, category };
   }
 }
@@ -1206,7 +1211,7 @@ async function aiStep(env, b) {
   // earlier answer for the same post? (a reused "keep" also needs its earlier fit answer, else the AI checks it)
   const reuse = await findReusable(env, rows);
   for (const [id, r] of [...reuse]) {
-    const [dec] = decide(r.f, rows.find((x) => x.id === id));
+    const [dec] = briefDecide(r.f, rows.find((x) => x.id === id));
     if (dec === "keep" && !r.fit) reuse.delete(id);
   }
   if (reuse.size) await logUsage(env, "local", "reused-answer", 0, "reuse", null, false, reuse.size);
@@ -1224,12 +1229,12 @@ async function aiStep(env, b) {
   const byN = Object.fromEntries(facts.filter((r) => r && r.n).map((r) => [r.n, r]));
   const verdicts = rows.map((j) => {
     const re = reuse.get(j.id);
-    if (re) { const [decision, category] = decide(re.f, j); return { f: re.f, decision, category, reused: true }; }
+    if (re) { const [decision, category] = briefDecide(re.f, j); return { f: re.f, decision, category, reused: true }; }
     const r = byN[todo.indexOf(j) + 1];
-    if (!r || !ROLE[r.role] || !EMP[r.emp]) return null;
+    if (!r || !EMP[r.emp]) return null;
     const f = { employment_type: EMP[r.emp], min_years_required: r.yrs, freshers_welcome: !!r.fresh, needs_postgrad: !!r.pg, seniority: SEN[r.sen] || "unclear",
-                role_type: ROLE[r.role], experience_evidence: r.ev || "", reason: r.why || "" };
-    const [decision, category] = decide(f, j);
+                experience_evidence: r.ev || "", reason: r.why || "" };
+    const [decision, category] = briefDecide(f, j);
     return { f, decision, category };
   });
   await readRest(env, b, rows, verdicts);   // the unread part of long posts, before any decision is final
@@ -1241,6 +1246,7 @@ async function aiStep(env, b) {
     if (passAI.length) try {
       const res = await groq(env, b, CONFIG.fit_prompt, "One result per job; n = job number.\n\n" + passAI.map(([j], i) => jobBlock(i + 1, j)).join("\n\n"),
                              CONFIG.fit_schema, "skill_fit");
+      for (const r of res) if (r && r.fit === "none") r.code = false;   // with a brief, "none" = not the work they want
       for (const r of res) if (r && r.n && passAI[r.n - 1]) fits[passAI[r.n - 1][0].id] = r;
     } catch { /* fit check failed: those jobs stay "new" and are tried again */ }
     // Second look for fit rejections (the audit found most wrong rejections here): the full post, deeper reasoning.
@@ -1267,8 +1273,7 @@ async function aiStep(env, b) {
       const ft = fits[j.id];
       if (!ft) { stmts.push(env.DB.prepare("UPDATE jobs SET tries = tries + 1 WHERE id = ?").bind(j.id)); return; }
       fit = JSON.stringify(ft);
-      if (ft.code === false) { status = "reject"; category = "non_developer"; reason = ft.why || reason; }
-      // Nov 12: an unfamiliar stack is not a reason to reject a developer role (only non-developer / not-fresher are)
+      if (ft.code === false) { status = "reject"; category = "off_target"; reason = ft.why || reason; }
       else kept.push({ ...j, facts: v.f, fitv: ft });
     }
     stmts.push(env.DB.prepare("UPDATE jobs SET status = ?, category = ?, reason = ?, fit = ?, facts = ? WHERE id = ?")
@@ -1340,12 +1345,12 @@ async function ensureApplied(env) {  // every job marked applied (any way), one 
   }
 }
 
-const REPO_URL = "https://github.com/Rugvedrc/fresherpilot";
+const REPO_URL = "https://github.com/Rugvedrc/jobkite";
 const STRANGER_TEXT =
   "👋 <b>Hello, and thanks for reaching out.</b>\n\n" +
-  "This is <b>FresherPilot</b>, a personal job-search assistant. It reads job boards around the clock, checks each posting with AI, and sends only the relevant fresher roles to its owner.\n\n" +
+  "This is <b>JobKite</b>, a personal job-search assistant. It reads job boards around the clock, checks each posting with AI, and sends only the relevant fresher roles to its owner.\n\n" +
   "🔒 <b>This bot is not linked to your account yet</b>, so commands such as /status, /jobs and /dashboard have nothing to show you. Each person runs their own copy, so your jobs and settings stay private.\n\n" +
-  "<b>To set up your own FresherPilot</b>\n" +
+  "<b>To set up your own JobKite</b>\n" +
   `1. Clone the project: <code>git clone ${REPO_URL}.git</code>\n` +
   "2. Follow the setup guide (README) and fill in your profile, preferred cities and API keys.\n" +
   "3. Create your own Telegram bot with @BotFather and link it to your chat.\n" +
@@ -1392,7 +1397,7 @@ function fpTag(url, uid) {
   try {
     const u = new URL(url);
     if (!/^https?:$/.test(u.protocol) || u.searchParams.has("fp_job") || !uid) return url;
-    u.searchParams.set("utm_source", "fresherpilot"); u.searchParams.set("utm_medium", "alert"); u.searchParams.set("fp_job", uid);
+    u.searchParams.set("utm_source", "jobkite"); u.searchParams.set("utm_medium", "alert"); u.searchParams.set("fp_job", uid);
     return u.toString();
   } catch { return url; }
 }
@@ -1424,8 +1429,8 @@ function buttons(uid, url, blogUrl, source, done) {
 }
 
 // One alert per real job: claim its loose keys first (laptop + Worker share this table).
-// A job counts as "already shown" for 30 days: a repost within a month is skipped, one after that is
-// usually a new opening and is alerted again.
+// A job counts as "already shown" for 2 days: reposts within that window are skipped, while already-applied roles
+// are skipped for 45 days via alreadyApplied().
 const SHOWN_FOR = 2 * DAY;  // was 30 days: repeats of a role were hidden from Telegram but still listed in the app (Nov 19)
 async function claim(env, keys) {
   if (!keys.length) return true;
@@ -1730,7 +1735,7 @@ async function onTelegram(env, update) {
   } else await say(HELP_TEXT);  // /help and anything unknown
 }
 
-const HELP_TEXT = "🤖 <b>FresherPilot commands</b>\n\n" +
+const HELP_TEXT = "🤖 <b>JobKite commands</b>\n\n" +
   "/priority - ⭐ priority jobs you haven't seen or applied to\n" +
   "/jobs - newest jobs you haven't marked yet\n" +
   "/easy - 📱 Easy Apply ones (apply on the phone)\n" +
@@ -1969,15 +1974,46 @@ async function route(req, env, ctx) {
       // Telegram -> app is /api/actions). "applied" wins over "seen"; "hidden" taps are never overwritten.
       const marks = ((await req.json()).marks || []).filter((m) => Array.isArray(m) && typeof m[0] === "string").slice(0, 400);
       const st = [];
+      const syncTargets = new Map();
       await ensureApplied(env);
       for (const [uid, what, at, title, company] of marks) {
         // every applied job (also ones never alerted: auto-apply, laptop list) goes into the /dashboard's own table, with its real time
-        if (what === "applied") st.push(env.DB.prepare("INSERT OR IGNORE INTO applied (uid, at, title, company) VALUES (?, ?, ?, ?)").bind(uid, +at > 0 ? +at : now(), title || "", company || ""));
-        if (what === "applied") st.push(env.DB.prepare("UPDATE alerts SET state = 'applied' WHERE uid = ? AND (state IS NULL OR state = 'seen')").bind(uid));
-        else if (what === "seen") st.push(env.DB.prepare("UPDATE alerts SET state = 'seen' WHERE uid = ? AND state IS NULL").bind(uid));
+        if (what === "applied") {
+          st.push(env.DB.prepare("INSERT OR IGNORE INTO applied (uid, at, title, company) VALUES (?, ?, ?, ?)").bind(uid, +at > 0 ? +at : now(), title || "", company || ""));
+          st.push(env.DB.prepare("UPDATE alerts SET state = 'applied' WHERE uid = ? AND (state IS NULL OR state = 'seen')").bind(uid));
+          syncTargets.set(uid, "Marked as applied ✅");
+        } else if (what === "seen") {
+          st.push(env.DB.prepare("UPDATE alerts SET state = 'seen' WHERE uid = ? AND state IS NULL").bind(uid));
+          if (!syncTargets.has(uid)) syncTargets.set(uid, "Marked as seen 👀");
+        } else if (what === "hidden") {
+          st.push(env.DB.prepare("UPDATE alerts SET state = 'hidden' WHERE uid = ? AND state IS NULL").bind(uid));
+          if (!syncTargets.has(uid)) syncTargets.set(uid, "Hidden from new jobs 🚫");
+        }
+      }
+      let tgEdited = 0;
+      const toEdit = [];
+      if (syncTargets.size && env.TELEGRAM_CHAT_ID && env.TELEGRAM_BOT_TOKEN) {
+        const uids = [...syncTargets.keys()].slice(0, 60);
+        const rows = (await env.DB.prepare(`SELECT uid, url, blog_url, source, state, message_id FROM alerts WHERE message_id IS NOT NULL AND uid IN (${uids.map(() => "?").join(",")})`).bind(...uids).all()).results;
+        for (const al of rows) {
+          const want = syncTargets.get(al.uid);
+          const alreadyDone = al.state === "applied" || (al.state === "seen" && want !== "Marked as applied ✅") || al.state === "hidden";
+          if (!alreadyDone) toEdit.push({ al, label: want });
+        }
       }
       if (st.length) await env.DB.batch(st);
-      return json({ marked: st.length });
+      if (toEdit.length) {
+        const mb = new Budget(10);
+        for (const { al, label } of toEdit.slice(0, 10)) {
+          if (mb.left <= 0) break;
+          await tg(env, mb, "editMessageReplyMarkup", {
+            chat_id: env.TELEGRAM_CHAT_ID,
+            message_id: al.message_id,
+            reply_markup: { inline_keyboard: buttons(al.uid, al.url, al.blog_url, al.source, label) },
+          }).then((r) => { if (r && r.ok) tgEdited++; }).catch(() => {});
+        }
+      }
+      return json({ marked: st.length, tg_edited: tgEdited });
     }
     if (url.pathname === "/api/dups") {  // alerts held back as repeats: the app hides the same jobs so list and Telegram match
       const since = +(url.searchParams.get("since") || 0);
@@ -2012,4 +2048,4 @@ async function route(req, env, ctx) {
     return json({ detail: "not found" }, 404);
   }
 }
-export { looseKeys, decide, titleExcluded, boardReject, parsePost, splitJd, mergeRest };
+export { looseKeys, briefDecide as decide, briefTitle as titleExcluded, inWantedLocation, boardReject, parsePost, splitJd, mergeRest };

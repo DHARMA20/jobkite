@@ -1,4 +1,4 @@
--- FresherPilot Cloud (Cloudflare D1). Applied by cloud/deploy.py.
+-- JobKite Cloud (Cloudflare D1). Applied by cloud/deploy.py.
 CREATE TABLE IF NOT EXISTS seen (            -- every job id ever read (never judged twice)
   id TEXT PRIMARY KEY,                       -- "<Source>:<id>", same as the laptop app's visited.uid
   at INTEGER NOT NULL

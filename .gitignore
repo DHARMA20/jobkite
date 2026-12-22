@@ -66,3 +66,11 @@ logs_*.txt
 # Private working notes (kept locally)
 reports/
 research_notes/
+.venv/
+docs/HISTORY.md
+docs/TARGET_COMPANIES.md
+docs/DESIGN.md
+docs/FIXES_*.md
+
+# Your own Worker name and database id (copied from wrangler.example.toml by cloud/deploy.py)
+cloud/wrangler.toml

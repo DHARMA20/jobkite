@@ -14,6 +14,8 @@ import unicodedata
 from datetime import date, timedelta
 from typing import Any, Callable
 
+from . import person as who
+
 
 def _n(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9+#.%@ ]+", " ", unicodedata.normalize('NFKD', (text or '')).encode('ascii', 'ignore').decode().lower())).strip()
@@ -261,6 +263,47 @@ def _no_foreign(fn: Callable[[dict[str, Any], dict[str, Any], str], Any]) -> Cal
     return lambda p, f, t: None if _FOREIGN.search(t) else fn(p, f, t)
 
 
+def _yn(key: str) -> Callable[[dict[str, Any], dict[str, Any], str], Any]:
+    """Their own yes / no on file; "" (never a default) when they were not asked."""
+    return lambda p, f, t: who.yes_no(p, key)
+
+
+def _none_of() -> Callable[[dict[str, Any], dict[str, Any], str], Any]:
+    """Declarations (court cases, conflicts of interest, backlogs...): "No" only for someone who said none of them apply."""
+    return lambda p, f, t: "No" if who.yes_no(p, "nothing_to_declare") == "Yes" else ""
+
+
+def _mode(kind: str) -> Callable[[dict[str, Any], dict[str, Any], str], Any]:
+    """Office / remote work, from the work mode they chose ("Any", "Remote only", "On-site or hybrid")."""
+    def get(p: dict[str, Any], f: dict[str, Any], t: str) -> Any:
+        m = who.pref(p, "work_mode").lower()
+        if not m or "any" in m:
+            return "Yes" if m else ""
+        return "Yes" if re.search("remote|home" if kind == "remote" else "site|office|hybrid", m) else "No"
+    return get
+
+
+def _start_date(p: dict[str, Any]) -> str:
+    days = who.notice_days(p)
+    return "" if days is None else (date.today() + timedelta(days=max(14, days))).isoformat()
+
+
+def _studying(p: dict[str, Any]) -> str:
+    m = re.search(r"(?:19|20)\d\d", who.pref(p, "graduation_year") or str((p.get("education") or [{}])[0].get("end_year") or ""))
+    return "" if not m else ("Yes" if int(m.group(0)) > date.today().year else "No")
+
+
+def _worked_there(p: dict[str, Any], t: str) -> str:
+    """"Have you worked for <company> before?": Yes when the question names one of their own employers."""
+    names = [_n(str(e.get("employer") or "")) for e in p.get("experience") or []]
+    return "Yes" if any(len(n) > 2 and n in t for n in names) else "No"
+
+
+def _adult(p: dict[str, Any], f: dict[str, Any], t: str) -> str:
+    age = str(_age(p, f, t) or "")
+    return "" if not age.isdigit() and not p.get("education") else ("No" if age.isdigit() and int(age) < 18 else "Yes")
+
+
 # --- identity / contact (many wordings per field)
 _r(r"^(today'?\s?s date|current date|date signed|signed date|signature date|date of signature|date of (this )?(application|declaration|signing)|date)\s*\*?$", _signed_date)
 _r(r"\b(first|given|fore) ?name\b|^name \(?first\)?|^preferred (first )?name|^nickname|^name you (go|like to be called) by|^what should we call you", _p("personal", "first_name"))
@@ -291,7 +334,7 @@ _r(r"\bcaste\b|reservation category|^category$|social category|community categor
 _r(r"(sexual orientation|lgbt|transgender|pronoun)", _const("Prefer not to say"))
 _r(r"religion|religious", _const("Prefer not to say"))
 
-_r(r"(are you|do you) (at least|over|above|older than) (18|eighteen)|18 years (of age )?or older|legal (working )?age|minimum age", _const("Yes"))
+_r(r"(are you|do you) (at least|over|above|older than) (18|eighteen)|18 years (of age )?or older|legal (working )?age|minimum age", lambda p, f, t: _adult(p, f, t))
 _r(r"^nationality|^citizenship$|country of citizenship|citizen of which|^citizen$|which country are you a citizen|^country of (nationality|origin)", _p("personal", "nationality", default="India"))
 _r(r"^place of birth|^birth ?place|^city of birth", _p("personal", "city"))
 _r(r"^country of (residence)?$|^country( / region)?$|^country name$|country you (live|reside) in|^country of residence|current country|which country do you (live|reside)|^residing country|^resident country", _p("personal", "country"))
@@ -307,72 +350,84 @@ _r(r"^address (line )?(2|two)\b|^apartment|^suite|^landmark", _address_line(2))
 # Nov 24: "Do you have the RIGHT to work in India without sponsorship?" slipped past the old wording list into the "sponsor -> No" rule below and
 # a wrong "No" was submitted (mock wd_v2). Any "can legally work ... without sponsorship / a visa" question is this question.
 _r(r"\b(authori[sz]ed|eligible|permitted|legally able|entitled|right|permission|allowed|legally|lawfully|able)\b[^?]{0,60}\bwork\b[^?]{0,120}\bwithout\b[^?]{0,50}(sponsor|visa|immigration|work permit)",
-   _no_foreign(_p("job_preferences", "authorized_to_work_in_india", default="Yes")))
-_r(r"(sponsor|visa|work permit|employment pass|h-?1b|immigration)", _no_foreign(_const("No")))
+   _no_foreign(_yn("authorized_to_work_in_india")))
+_r(r"(sponsor|visa|work permit|employment pass|h-?1b|immigration)", _no_foreign(_yn("requires_visa_sponsorship")))
 _r(r"(legally |lawfully )?(authori[sz]ed|eligible|permitted|entitled|allowed|right|legal right) .{0,25}work|work .{0,25}(authori[sz]ation|permit|eligib)|right to work|legally able to work",
-   _no_foreign(_p("job_preferences", "authorized_to_work_in_india", default="Yes")))
+   _no_foreign(_yn("authorized_to_work_in_india")))
 _r(r"(willing|open|ready|happy|comfortable|able|fine|prepared|agree) .{0,15}(to )?(relocat|move|shift to)|relocation|ready to relocate|can you relocate",
-   _no_foreign(_p("job_preferences", "willing_to_relocate", default="Yes")))
+   _no_foreign(_yn("willing_to_relocate")))
 _r(r"(willing|open|ready|happy|comfortable|able|fine|prepared) .{0,20}(work|working).{0,15}(from )?(the )?(office|on-?site|onsite|hybrid|in[- ]person)|(work from|working from) (the )?office|on-?site (role|work)|hybrid (work|model|role)|\b(wfo|wfh)\b",
-   _no_foreign(_const("Yes")))
-_r(r"(willing|open|ready|comfortable|able) .{0,20}(remote|work from home|wfh)|work from home|remote (work|role|position|job)", _no_foreign(_const("Yes")))
+   _no_foreign(_mode("office")))
+_r(r"(willing|open|ready|comfortable|able) .{0,20}(remote|work from home|wfh)|work from home|remote (work|role|position|job)", _no_foreign(_mode("remote")))
 _r(r"preferred (work )?(location|city)|location preference|(desired|preferred) (job |work )?location|where would you like to work",
    _p("job_preferences", "preferred_locations"))
-_r(r"(work|working) (mode|model|arrangement|preference|type)|preferred (work )?mode", _p("job_preferences", "work_mode", default="Hybrid"))
-_r(r"(willing|open|ready|able) .{0,20}(travel)", _no_foreign(_const("Yes")))
-_r(r"(willing|open|ready|able|comfortable) .{0,25}(shift|night|rotational|24 ?x ?7|weekend)", _const("Yes"))
+_r(r"(work|working) (mode|model|arrangement|preference|type)|preferred (work )?mode", _p("job_preferences", "work_mode"))
+_r(r"(willing|open|ready|able) .{0,20}(travel)", _no_foreign(_yn("travel")))
+_r(r"(willing|open|ready|able|comfortable) .{0,25}(shift|night|rotational|24 ?x ?7|weekend)", _yn("shifts"))
 
 # --- written questions seen on "Application Questions" pages (Indian hiring forms)
-_r(r"notice period.{0,25}(days|day)\b|(days|day).{0,25}notice period|how many days.{0,30}join|join.{0,25}(in )?(how many )?days", _const("0"))
-_r(r"(primary|main|key|core|technical)( job| technical| tech)? skills?", _const("Python, SQL, FastAPI, LLMs, RAG, LangChain, LangGraph"))
-_r(r"(secondary|other|additional)( job| technical| tech)? skills?", _const("Docker, AWS, Git, PyTorch, Scikit-learn, Pandas"))
+_r(r"notice period.{0,25}(days|day)\b|(days|day).{0,25}notice period|how many days.{0,30}join|join.{0,25}(in )?(how many )?days", lambda p, f, t: "" if who.notice_days(p) is None else str(who.notice_days(p)))
+_r(r"(primary|main|key|core|technical)( job| technical| tech)? skills?", lambda p, f, t: ", ".join(who.main_skills(p, 7)))
+_r(r"(secondary|other|additional)( job| technical| tech)? skills?", lambda p, f, t: who.pref(p, "other_skills") or ", ".join(who.main_skills(p, 14)[7:]))
 _r(r"current (location|city).{0,25}(city|state)|(city|state).{0,10}(and|&).{0,10}(state|city)", lambda p, f, t: ", ".join(x for x in (p["personal"].get("city"), p["personal"].get("state")) if x))
-_r(r"current (annual )?(ctc|salary|compensation|package|pay)|present (annual )?(ctc|salary)", lambda p, f, t: "CTC:" + str(p["job_preferences"].get("current_ctc_lpa", "0")))
+_r(r"current (annual )?(ctc|salary|compensation|package|pay)|present (annual )?(ctc|salary)", lambda p, f, t: "CTC:" + who.current_ctc(p))
 _r(r"expected (annual )?(ctc|salary|compensation|package|pay)", lambda p, f, t: "CTC:" + str(p["job_preferences"].get("expected_ctc_lpa", "")))
-_r(r"(current|present) (company|employer|organi[sz]ation)('?s)?( name)?|name of (your )?(current )?(company|employer)", lambda p, f, t: p["job_preferences"].get("current_company") or "Not applicable (fresher)")
+_r(r"(current|present) (company|employer|organi[sz]ation)('?s)?( name)?|name of (your )?(current )?(company|employer)", lambda p, f, t: who.pref(p, "current_company") or who.current_job(p).get("employer") or ("Not applicable" if who.employed(p) == "No" else ""))
 # Workday "Desired Annual Gross / Monthly Gross Salary" blocks (NCR, Nov 24: the AI picked US Dollar, 5000, and a start date in the past)
 _r(r"salary currency|^currency\b|currency of (the )?salary", _const("Indian Rupee"))
 _r(r"desired.{0,40}(annual|monthly).{0,25}gross|annual gross.{0,15}monthly gross|gross (annual|monthly) salary$", _const("Annual"))
-_r(r"(please )?enter (the )?(salary|amount|ctc)( amount)?|salary amount|amount of (salary|ctc)", lambda p, f, t: str(int(float(p["job_preferences"].get("expected_ctc_lpa") or 4) * 100000)))
+_r(r"(please )?enter (the )?(salary|amount|ctc)( amount)?|salary amount|amount of (salary|ctc)", lambda p, f, t: str(int(float(re.search(r"[\d.]+", who.pref(p, "expected_ctc_lpa")).group(0)) * 100000)) if re.search(r"\d", who.pref(p, "expected_ctc_lpa")) else "")
 # "When are you available to start?" (Genpact on Indeed, Nov 27: no rule matched and the AI typed 01/01/2026, a past date): a date box gets
 # a real future date, a text box the notice period ("Immediate").
 _r(r"when (are|will|would) you (be )?available|available to (start|begin|join|commence)|availability to start",
-   lambda p, f, t: (date.today() + timedelta(days=14)).isoformat() if str(f.get("type") or "").lower() == "date"
-   else p["job_preferences"].get("notice_period") or "Immediate")
+   lambda p, f, t: _start_date(p) if str(f.get("type") or "").lower() == "date" else who.pref(p, "notice_period"))
 _r(r"when would you be able to start|able to start (employment|work|working)|start employment|earliest.{0,15}start|available start date|start date",
-   lambda p, f, t: (date.today() + timedelta(days=14)).isoformat())
+   lambda p, f, t: _start_date(p))
 # --- job situation
 _r(r"notice period|joining time|how (soon|quickly|fast) can you join|when can you (join|start)|earliest (start|joining|date)|availability to join|available to join|time to join|joining (date|availability)|date of joining|(start|available) (date|from)",
-   _p("job_preferences", "notice_period", default="Immediate"))
-_r(r"(currently|presently) (employed|working)|are you (employed|working)|employment status|current (employment|work) status|are you a (working )?professional", _const("No"))
-_r(r"are you (a )?(fresher|fresh graduate|recent graduate|new graduate|student)|fresher or experienced|experience level|candidate type|applicant type|work status|experienced or fresher", _const("Fresher"))
-_r(r"(currently|presently) (studying|pursuing|enrolled)|are you (still )?(a )?student|currently a student", _const("No"))
+   _p("job_preferences", "notice_period"))
+_r(r"(currently|presently) (employed|working)|are you (employed|working)|employment status|current (employment|work) status|are you a (working )?professional", lambda p, f, t: who.employed(p))
+_r(r"are you (a )?(fresher|fresh graduate|recent graduate|new graduate|student)|fresher or experienced|experience level|candidate type|applicant type|work status|experienced or fresher", lambda p, f, t: who.level_word(p))
+_r(r"(currently|presently) (studying|pursuing|enrolled)|are you (still )?(a )?student|currently a student", lambda p, f, t: _studying(p))
 _r(r"current (company|employer|organi[sz]ation)|present (company|employer)|last (company|employer)|most recent (company|employer)|employer name|name of (your )?(current )?employer", _p("job_preferences", "current_company"))
-_r(r"(current|present|last) (job )?(title|designation|role|position)", _const("Fresher"))
+_r(r"(current|present|last) (job )?(title|designation|role|position)", lambda p, f, t: who.current_job(p).get("title") or ((p.get("experience") or [{}])[0].get("title") if not who.never_paid(p) else "Fresher") or "")
 _r(r"current (ctc|salary|compensation|package|pay)|present (ctc|salary)|last drawn|(ctc|salary) (currently|at present)|existing (ctc|salary)|fixed ctc|annual (ctc|salary) (current|present)|what is your current (ctc|salary)",
-   lambda p, f, t: "CTC:" + str(p["job_preferences"].get("current_ctc_lpa", "0")))
+   lambda p, f, t: "CTC:" + who.current_ctc(p))
 _r(r"expected (ctc|salary|compensation|package|pay)|salary expectation|(ctc|salary|pay) expectation|desired (ctc|salary|compensation)|expected annual|expected remuneration|how much (do you )?(expect|want)",
    lambda p, f, t: "CTC:" + str(p["job_preferences"].get("expected_ctc_lpa", "")))
+def _exp_months(p: dict, f: dict, t: str) -> str:
+    """"Experience (Months)": the months the profile itself states ("About 8 months: ..."), never 0 next to them."""
+    jp = p.get("job_preferences") or {}
+    m = re.match(r"\D{0,12}(\d{1,2})\s*months?\b", str(jp.get("relevant_experience") or ""), re.I)
+    return m.group(1) if m and (who.years(p) or 0) < 1 else (f"{who.years(p) * 12:.0f}" if who.years(p) is not None else "")
+
+
+_r(r"(total|overall|relevant|work|professional) .{0,25}(experience|exp)\b.{0,12}\bmonths?\b|experience (in |\()months?", _exp_months)
 _r(r"(total|overall) (years? of )?(work |professional |relevant |industry )?(experience|exp)\b|years of (professional |work |total |relevant )?experience$|how many years of (total |work |professional )?experience|total exp|(work|professional) experience in years",
-   _p("job_preferences", "total_experience_years", default="0"))
-_r(r"(any )?(previous|prior|past) (work )?experience$|do you have (any )?(prior |previous |work |professional )experience", _const("No"))
+   _p("job_preferences", "total_experience_years"))
+_r(r"(any )?(previous|prior|past) (work )?experience$|do you have (any )?(prior |previous |work |professional )experience", lambda p, f, t: "" if who.years(p) is None else ("Yes" if who.years(p) >= 1 else "No"))
 _r(r"(previously|ever|formerly) (been )?(employed|worked|work) (by|at|with|for)|(former|ex)[- ]?(employee|intern)|ever been (an )?(employee|employed)|worked (for|at|with) .{0,40} before|currently work(ing)? (for|at)",
-   _const("No"))
-_r(r"(relative|relatives|family member|friend|referral|referred by|know anyone|acquaintance).{0,60}(work|employ|here|company)|employee referral|referred by (an )?employee|do you have a referral", _const("No"))
+   lambda p, f, t: _worked_there(p, t))
+_r(r"(relative|relatives|family member|friend|referral|referred by|know anyone|acquaintance).{0,60}(work|employ|here|company)|employee referral|referred by (an )?employee|do you have a referral", _none_of())
+# BOND / service agreement: willing to sign one = their own answer; a bond they are ALREADY under is a declaration
+_r(r"(currently|already|presently|existing|previous|prior)\b.{0,30}\b(under|serving|bound (by|to)|have|has|any)\b.{0,25}\b(bond|service agreement)|"
+   r"\b(under|serving) (a |an |any )?(bond|service agreement)\b(?!.{0,30}(willing|ok|okay|agree|accept|ready|comfortable))", _none_of())
+_r(r"\b(bond|service (agreement|contract|commitment|period)|minimum (service|commitment|tenure)|lock[- ]?in( period)?|commit(ment)? (of )?\d+ ?(years?|yrs?|months?))\b", _yn("bond"))
 _r(r"(owner|investor|shareholder|director|officer|partner|advisor|employee).{0,80}(affiliat|related|connected|associated)|(affiliat|related|connected|associated).{0,80}(owner|investor|shareholder|director|officer)|conflict of interest|"
    r"government (official|employee)|public official|politically exposed|(relative|spouse|family member|relation).{0,60}(employ|work|director|officer)|(currently )?bound by .{0,40}(non[- ]?compet|non[- ]?solicit|agreement|contract)|"
-   r"restrictive covenant|non[- ]?solicit|non[- ]?disclosure agreement.{0,40}(current|previous) employer|any (legal|contractual) (restriction|obligation)|criminal|convicted|debarred|blacklisted|terminated from|dismissed|asked to resign", _const("No"))
-_r(r"(non[- ]?compete|notice served|serving notice|bond|service agreement|contractual obligation)", _const("No"))
+   r"restrictive covenant|non[- ]?solicit|non[- ]?disclosure agreement.{0,40}(current|previous) employer|any (legal|contractual) (restriction|obligation)|criminal|convicted|debarred|blacklisted|terminated from|dismissed|asked to resign", _none_of())
+_r(r"(non[- ]?compete|notice served|serving notice|contractual obligation)", _none_of())
+_r(r"^\W*(name of (the )?|which |specify (the )?)job (board|portal|site)|^\W*job (board|portal) name", _const("LinkedIn"))   # the follow-up of "How did you hear: Job Board" (Jefferies)
 _r(r"how did you (hear|come to know|find|learn|get to know)|source of (application|hire|referral|information)|where did you (hear|find|see|learn)|^source$|hear about (us|this|the)|referral source|job source",
    _const("LinkedIn"))
-_r(r"(convicted|conviction|criminal|felony|misdemeanou?r|pending (case|charges)|arrest)", _const("No"))
-_r(r"^(?!.*(programming|coding|code|framework|tech|skill|stack)).*(languages? (known|you speak|spoken|proficien)|spoken languages|mother tongue|^languages?$)", _const("English, Hindi, Marathi"))
+_r(r"(convicted|conviction|criminal|felony|misdemeanou?r|pending (case|charges)|arrest)", _none_of())
+_r(r"^(?!.*(programming|coding|code|framework|tech|skill|stack)).*(languages? (known|you speak|spoken|proficien)|spoken languages|mother tongue|^languages?$)", _p("job_preferences", "languages"))
 _r(r"\benglish\b.*(proficien|level|fluen)|(proficien|level|fluen).*\benglish\b", _const("Fluent / Professional"))
 
 # --- education
-_r(r"^(highest )?(level of )?(education|qualification|degree)( level| completed| attained)?$|highest (level of )?(education|qualification|degree)|education level|qualification level|^qualification$|^degree( type| level)?$|^education$|level of education|^degree name",
-   lambda p, f, t: "Bachelor's degree")
-_r(r"^(field of study|branch|specialization|specialisation|major|stream|discipline|area of study)( of study| name)?$|^(course|program|programme)( name| of study)?$|^degree (specialization|branch|field)|branch of (study|engineering)|^what (did you|are you) study|^subject$",
+_r(r"^(highest )?(level of )?(education|qualification|degree)( level| completed| attained)?$|highest (level of )?(education|qualification|degree)|education level|qualification level|^qualification$|^degree( type| level)?$|^education$|level of education|^degree name|^education (degree|qualification)$",
+   lambda p, f, t: who.degree_level(p))
+_r(r"^(field of study|branch|specialization|specialisation|major|stream|discipline|area of study)( of study| name)?$|^(course|program|programme)( name| of study)?$|^degree (specialization|branch|field)|branch of (study|engineering)|^what (did you|are you) study|^subject$|^education (field of study|major|speciali[sz]ation|discipline)$",
    _edu("field"))
 def _university(p: dict[str, Any], f: dict[str, Any], t: str) -> Any:
     """The AFFILIATING university (education entry key `university`: an autonomous college still has one when a form asks). Entries without one give
@@ -389,7 +444,7 @@ _r(r"affiliat|^(?!.*(college|institut|school))(.*\b)?(name of (the )?university|
 _r(r"(college|university|institute|institution|school) (name|attended)|^(college|university|institution|institute)( name)?$|name of (the )?(college|university|institute|institution)|where (did|do) you (study|graduate)|alma mater|^education (institution|institute)|^school$",
    _edu("institution"))
 _r(r"(year of|graduation|passing|passout|pass out|completion|degree completion|graduating|end) (year|date)|year of (passing|graduation|passout|completion)|when (did|will) you graduate|graduat(ed|ing|ion) in|batch( year)?$|^batch\b(?! size)|expected graduation|passing out",
-   _p("job_preferences", "graduation_year", default="2026"))
+   lambda p, f, t: who.pref(p, "graduation_year") or str((p.get("education") or [{}])[0].get("end_year") or ""))
 _r(r"(start|joining|admission|enrol?lment|from) (year|date)\b.*(degree|college|graduation|education)|(degree|college|graduation|education).*(start|from) (year|date)", _edu("start_year"))
 _r(r"\b(10th|tenth|ssc|x )\b.*(percent|%|marks|score|cgpa)|(percent|%|marks|score|cgpa).*\b(10th|tenth|ssc|std x)\b|class 10|class x\b|matric", _edu("10"))
 _r(r"\b(12th|twelfth|hsc|xii|intermediate|higher secondary)\b.*(percent|%|marks|score|cgpa)|(percent|%|marks|score|cgpa).*\b(12th|twelfth|hsc|xii|intermediate)\b|class 12|class xii|plus two|\+2", _edu("12"))
@@ -397,7 +452,7 @@ _r(r"\b(cgpa|gpa|cpi|spi|grade point)\b(?!.*(scale|out of|maximum|max))|graduati
 _r(r"(cgpa|gpa|cpi) (scale|out of|maximum|max)|scale of (cgpa|gpa)|(maximum|max) (cgpa|gpa)|out of how much", _edu("scale"))
 _r(r"(graduation|degree|bachelor|b\.?e|b\.?tech|ug|under ?graduate|engineering|college|aggregate|overall|final|current).{0,20}(percentage|percent|%|marks|aggregate)|^(percentage|aggregate|overall percentage|aggregate percentage|marks)$",
    _edu("pct"))
-_r(r"(active )?(backlog|arrear|atkt|kt)s?|(any )?(current|active|live) (backlog|arrear)|year ?gap|education gap|gap in (your )?(education|studies)", _const("No"))
+_r(r"(active )?(backlog|arrear|atkt|kt)s?|(any )?(current|active|live) (backlog|arrear)|year ?gap|education gap|gap in (your )?(education|studies)", _none_of())
 
 REVIEW_ONLY_EMPTY = True  # rules that return "" are for review (the user's own answer is unknown), never auto-fill
 
@@ -414,7 +469,7 @@ def _exp(key):
 
 _r(r"^(employer|employer name|company|company name|organi[sz]ation|organi[sz]ation name)( \.? ?required)?$", _exp("employer"))
 _r(r"^(job )?title( \.? ?required)?$|^(position|designation|role)( held)?( \.? ?required)?$|^job title\b", _exp("title"))
-_r(r"(current|ending|last)[ /]+(ending[ /]+)?(salary|ctc|pay|compensation)", lambda p, f, t: "CTC:" + str(p["job_preferences"].get("current_ctc_lpa", "0")))
+_r(r"(current|ending|last)[ /]+(ending[ /]+)?(salary|ctc|pay|compensation)", lambda p, f, t: "CTC:" + who.current_ctc(p))
 
 
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]

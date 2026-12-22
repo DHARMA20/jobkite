@@ -1,4 +1,4 @@
-// FresherPilot extension background worker:
+// JobKite extension background worker:
 //  - form filling (popup button / Alt+Shift+F)
 //  - auto-apply runner: opens jobs in YOUR browser (your logins), asks the app's AI what to press
 //    next (Vimium-style hint keys), fills forms, and pauses for you when a site needs sign-in etc.
@@ -26,7 +26,7 @@ async function syncBridge() {
   await chrome.scripting
     .registerContentScripts([{ id: "jf-bridge-remote", matches: [`${u.protocol}//${u.hostname}/*`], js: ["bridge.js"],
       runAt: "document_start", persistAcrossSessions: true }])
-    .catch((e) => console.warn("FresherPilot bridge:", e));
+    .catch((e) => console.warn("JobKite bridge:", e));
 }
 chrome.runtime.onInstalled.addListener(syncBridge);
 chrome.runtime.onStartup.addListener(syncBridge);
@@ -54,24 +54,24 @@ async function authFetch(path, options = {}) {
   try {
     res = await go();
   } catch {
-    throw new Error(`Can't reach the FresherPilot app at ${await serverUrl()}. Start it with python main.py.`);
+    throw new Error(`Can't reach the JobKite app at ${await serverUrl()}. Start it with python main.py.`);
   }
   if (res.status === 401 && (await refreshToken())) res = await go();
-  if (res.status === 401) throw new Error(`Sign in to the FresherPilot app (open ${await serverUrl()} and log in), then try again.`);
+  if (res.status === 401) throw new Error(`Sign in to the JobKite app (open ${await serverUrl()} and log in), then try again.`);
   return res;
 }
 
 async function api(path, options = {}) {
   const res = await authFetch(path, { ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `FresherPilot app error ${res.status}`);
+  if (!res.ok) throw new Error(data.detail || `JobKite app error ${res.status}`);
   return data;
 }
 
 async function resumeBase64(uid, path = "/api/resume") {
   // With the job's uid the app returns that job's tailored resume when the switch is on (else the master resume).
   const res = await authFetch(path + (uid ? `?uid=${encodeURIComponent(uid)}` : ""));
-  if (!res.ok) throw new Error("Could not load resume from the FresherPilot app");
+  if (!res.ok) throw new Error("Could not load resume from the JobKite app");
   const name = (res.headers.get("content-disposition") || "").match(/filename="?([^"]+)"?/)?.[1] || "resume.pdf";
   const bytes = new Uint8Array(await res.arrayBuffer());
   let binary = "";
@@ -120,6 +120,61 @@ async function linkedinUploadResume(tabId, uid, kind = "resume") {
   return "upload not confirmed";
 }
 
+
+// GOOGLE FORMS file-upload question ("Upload resume (PDF)", Dec 17: 3 posts' forms parked on it). "Add file" opens Google's picker in an
+// iframe whose own <input type=file> we can hand the PDF (the OS dialog cannot be driven). Steps: press Add file -> in every frame look
+// for the picker's file input (up to 10 s), set the file -> press Insert / Upload / Done when it appears. The same PDF the other boards get
+// (tailored when the switch is on, else the master resume). Returns a short outcome word for the log.
+async function gformUploadResume(tabId, uid) {
+  const file = await resumeBase64(uid, "/api/resume").catch(() => null);
+  if (!file) return "no resume from the app";
+  const opened = await chrome.scripting.executeScript({
+    target: { tabId }, world: "MAIN",
+    func: () => {
+      const want = /^(add file|upload file|select file|choose file)$/i;
+      const btn = [...document.querySelectorAll('[role=button], button, div[jsname]')].find((b) => want.test((b.innerText || b.getAttribute("aria-label") || "").trim()) && b.offsetParent);
+      if (!btn) return "no Add file button";
+      btn.click();
+      return "opened";
+    },
+  }).then((r) => r[0]?.result).catch((e) => "error: " + (e.message || e));
+  if (opened !== "opened") return opened;
+  let set = false;
+  for (let i = 0; i < 20 && !set; i++) {
+    await sleep(500);
+    const res = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true }, world: "MAIN", args: [file.base64, file.name],
+      func: (b64, name) => {
+        const inp = [...document.querySelectorAll("input[type=file]")].find((x) => !x.disabled);
+        if (!inp) return false;
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], name, { type: "application/pdf" }));
+        inp.files = dt.files;
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      },
+    }).catch(() => []);
+    set = res.some((r) => r.result === true);
+  }
+  if (!set) return "picker did not offer a file box";
+  for (let i = 0; i < 24; i++) {   // upload progress, then the picker's Insert / Done button (or the picker closes by itself)
+    await sleep(700);
+    const res = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true }, world: "MAIN",
+      func: () => {
+        const b = [...document.querySelectorAll('button, [role=button]')].find((x) => /^(insert|done|upload|select)$/i.test((x.innerText || "").trim()) && x.offsetParent && !x.disabled && x.getAttribute("aria-disabled") !== "true");
+        if (b) { b.click(); return "pressed"; }
+        return "";
+      },
+    }).catch(() => []);
+    if (res.some((r) => r.result === "pressed")) { await sleep(1200); break; }
+  }
+  const shown = await inTab(tabId, (n) => (document.body.innerText || "").includes(n.replace(/\.pdf$/i, "")) ? 1 : 0, [file.name]).catch(() => 0);
+  return shown ? "resume uploaded" : "upload not confirmed";
+}
+
 // ---------------------------------------------------------------- manual fill (popup / shortcut)
 
 async function fillTab(tabId, overwrite) {
@@ -158,7 +213,7 @@ const applyingTab = {}; // tabId -> job uid (so form answers use the right job)
 let running = false;
 
 // Job id carried by the links we hand out (Telegram buttons, the app's "Open on..." link, auto-apply tabs):
-//   ...?utm_source=fresherpilot&utm_medium=alert&fp_job=<uid>
+//   ...?utm_source=jobkite&utm_medium=alert&fp_job=<uid>
 // The tab remembers it (tab id survives redirects, e.g. LinkedIn -> "Apply on company website" -> the ATS), a tab
 // opened from it inherits it, and the autofill sends it as the job id. Kept in session storage: the worker sleeps.
 const tabJob = {};  // tabId -> uid
@@ -172,7 +227,7 @@ function fpTag(url, uid) {  // the same tag the app and the Telegram buttons add
   try {
     const u = new URL(url);
     if (!/^https?:$/.test(u.protocol) || u.searchParams.has("fp_job") || !uid) return url;
-    u.searchParams.set("utm_source", "fresherpilot"); u.searchParams.set("utm_medium", "alert"); u.searchParams.set("fp_job", uid);
+    u.searchParams.set("utm_source", "jobkite"); u.searchParams.set("utm_medium", "alert"); u.searchParams.set("fp_job", uid);
     return u.toString();
   } catch { return url; }
 }
@@ -210,7 +265,32 @@ async function inTab(tabId, func, args = []) {
   return res?.result;
 }
 
+// A hidden or covered tab is not drawn: animations freeze half way and requestAnimationFrame never fires. Wellfound's form opened at size 0 ("a dialog
+// with no fields", 14 clicks, Dec 22). In the page's own world: jump animations to their end and run frame callbacks from a timer WHILE hidden.
+function keepDrawing() {
+  const FX = "__jf_nofx";
+  const sync = () => {
+    const on = document.getElementById(FX);
+    if (document.hidden && !on) {
+      const st = document.createElement("style");
+      st.id = FX;
+      st.textContent = "*,*::before,*::after{transition:none!important;animation-duration:.001s!important;animation-delay:0s!important}";
+      (document.head || document.documentElement).appendChild(st);
+    } else if (!document.hidden && on) on.remove();
+    if (document.hidden) document.getAnimations().forEach((a) => { try { if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish(); } catch { /* endless one */ } });
+  };
+  if (!window.__jfDrawing) {
+    window.__jfDrawing = true;
+    const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => (document.hidden ? -setTimeout(() => cb(performance.now()), 16) : raf(cb));
+    window.cancelAnimationFrame = (id) => (id < 0 ? clearTimeout(-id) : caf(id));
+    document.addEventListener("visibilitychange", sync);
+  }
+  sync();
+}
+
 async function inject(tabId) {
+  await withLimit(chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: keepDrawing }), 5000, "keep drawing").catch(() => {});
   await withLimit(chrome.scripting.executeScript({ target: { tabId }, files: ["content.js", "agent.js"] }), IN_TAB_MS, "inject");
 }
 
@@ -386,10 +466,10 @@ async function applyWithLimit(job, settings, mode, resumeTabId = null) {
 // A post can ask for several things at once (Apply on the board + fill its Google Form + email the CV). The app sends
 // the emails itself; here every form link is filled AND submitted first, then the job's own page is applied to.
 async function applyWithForms(job, settings, mode) {
-  const forms = job.forms || [];
+  const forms = job.forms_only ? [job.url, ...(job.forms || [])] : (job.forms || []);
   if (!forms.length) return applyWithLimit(job, settings, mode);
   const notes = [];
-  let formOk = false;
+  let formOk = false, parkedR = null;
   for (const url of forms) {
     if (ctl.stop) break;
     let r;
@@ -399,9 +479,16 @@ async function applyWithForms(job, settings, mode) {
       r = { event: "failed", detail: String(err.message || err).slice(0, 150) };
     }
     if (r.stop) return r;
+    if (r.event === "parked" && !parkedR) parkedR = r;
     if (r.event === "applied") { formOk = true; notes.push("form submitted"); }
     else notes.push(`form ${r.event === "parked" ? "needs you (tab left open)" : r.event}: ${(r.detail || r.reason || "").slice(0, 100)}`);
     if (ctl.stop) break;
+  }
+  // forms_only (a LinkedIn hiring post): the forms ARE the application; the job's own link is the poster's profile
+  if (job.forms_only) {
+    if (ctl.stop) return { event: "skipped", detail: "stopped by you" };
+    if (!formOk && parkedR) return parkedR;   // a form waits for you: its tab stays set aside like any parked job
+    return { event: formOk ? "applied" : "failed", detail: notes.join("; ") };
   }
   const main = ctl.stop ? { event: "skipped", detail: "stopped by you" } : await applyWithLimit(job, settings, mode);
   if (main.event === "parked" || main.stop) return main;
@@ -433,28 +520,58 @@ function setGoogleAccount(a) {
   chrome.storage.local.set({ google_account: a }).catch(() => {});
 }
 const GOOGLE_APP = /^https:\/\/(docs|mail|drive|forms|calendar|meet|sites)\.google\.com\//i;
-function withGoogleAccount(url) {
+function googleDocKey(url) {
+  try {
+    const u = new URL(url);
+    const cleanPath = u.pathname.replace(/\/u\/(?:\d+|[^/]*@)(?=\/|$)/, "").replace(/\/(viewform|formResponse|edit)$/, "");
+    return u.origin + cleanPath;
+  } catch (e) { return ""; }
+}
+function withGoogleAccount(url, forceSwitch = false) {
   if (!GOOGLE_ACCOUNT || !GOOGLE_APP.test(url || "")) return url;
   try {
     const u = new URL(url);
-    if (u.searchParams.get("authuser") === GOOGLE_ACCOUNT || /\/u\/[^/]*@/.test(u.pathname)) return url;
+    if (/\/formResponse(\/|$)/.test(u.pathname)) return url;
+    if (u.searchParams.get("authuser") === GOOGLE_ACCOUNT || /\/u\/(?:\d+|[^/]*@)(?=\/|$)/.test(u.pathname)) {
+      if (!forceSwitch) return url;
+    }
+    if (forceSwitch) u.pathname = u.pathname.replace(/\/u\/\d+(?=\/|$)/, "");
     u.searchParams.set("authuser", GOOGLE_ACCOUNT);
     return u.toString();
   } catch (e) { return url; }
 }
 const ourTabs = new Set();
+const googleSwitched = new Map();  // tabId -> Set<docKey> so authuser is injected at most ONCE per doc on a tab
+function markGoogleSwitched(tabId, url) {
+  const k = googleDocKey(url);
+  if (!k) return;
+  let s = googleSwitched.get(tabId);
+  if (!s) googleSwitched.set(tabId, (s = new Set()));
+  s.add(k);
+}
+function wasGoogleSwitched(tabId, url) {
+  const k = googleDocKey(url);
+  return !!(k && googleSwitched.get(tabId)?.has(k));
+}
 chrome.tabs.onCreated.addListener((tab) => { if (tab.openerTabId && ourTabs.has(tab.openerTabId)) ourTabs.add(tab.id); });
-chrome.tabs.onRemoved.addListener((id) => ourTabs.delete(id));
+chrome.tabs.onRemoved.addListener((id) => { ourTabs.delete(id); googleSwitched.delete(id); });
 chrome.tabs.onUpdated.addListener((id, info) => {
-  if (!info.url || !ourTabs.has(id)) return;
-  const want = withGoogleAccount(info.url);
+  if (!info.url || !ourTabs.has(id) || !GOOGLE_ACCOUNT || !GOOGLE_APP.test(info.url)) return;
+  if (wasGoogleSwitched(id, info.url)) return;
+  const want = withGoogleAccount(info.url, /\/u\/0(?=\/|$)/.test(info.url));
+  markGoogleSwitched(id, info.url);
   if (want !== info.url) chrome.tabs.update(id, { url: want }).catch(() => {});
 });
 
+// A tab without an opener that shows one of these is one you opened yourself, not the company's career page (Dec 22, YASH: a LinkedIn profile
+// opened during the 8 s wait was taken for the company page, and the end of the job closes the tabs it took).
+const YOUR_OWN_TAB = /^https?:\/\/([a-z0-9-]+\.)*(linkedin\.com|naukri\.com|indeed\.com|google\.[a-z.]+\/(search|maps|$)|mail\.google\.com|accounts\.google\.com|drive\.google\.com|gemini\.google\.com|youtube\.com|whatsapp\.com|telegram\.org|instagram\.com|facebook\.com|x\.com|twitter\.com|github\.com|chatgpt\.com|claude\.ai|localhost|bing\.com|duckduckgo\.com)(?=[\/:?#]|$)|^https?:\/\/(localhost|127\.0\.0\.1)/i;
+
 async function openJobTab(url, active) {
-  url = withGoogleAccount(url);
+  url = withGoogleAccount(url, true);
   const id = await openJobTabRaw(url, active);
   ourTabs.add(id);
+  if (GOOGLE_ACCOUNT && GOOGLE_APP.test(url || "")) markGoogleSwitched(id, url);
   return id;
 }
 
@@ -540,7 +657,7 @@ async function applyJob(job, settings, mode, resumeTabId = null, token = null) {
     let rescanned = false;
     let reloads = 0;
     let forced = 0;
-    let resumeTried = false;
+    let resumeTried = false, gformTried = false;
     let lastChatQ = null;
     let naukriNoQ = 0;
     let naukriSaved = false;   // Save was pressed for the question on screen (lastChatQ)
@@ -597,6 +714,14 @@ async function applyJob(job, settings, mode, resumeTabId = null, token = null) {
         const r = await linkedinUploadResume(tabId, job.uid, "cover");
         history.push(`cover (${r})`);
         await report("step", job.uid, `Cover letter: ${r}`);
+        if (/uploaded/.test(r)) snapshot = await takeSnapshot(tabId);
+      }
+      if (!gformTried && /docs\.google\.com\/forms/i.test(snapshot.url || "") && /(upload|attach|add)[^\n]{0,30}(resume|cv)[^\n]{0,40}|add file/i.test(snapshot.text || "")) {
+        gformTried = true;
+        await status(tabId, "Uploading the resume to the form…");
+        const r = await gformUploadResume(tabId, job.uid);
+        history.push(`resume (${r})`);
+        await report("step", job.uid, `Resume: ${r}`);
         if (/uploaded/.test(r)) snapshot = await takeSnapshot(tabId);
       }
       const decision = await api("/api/autoapply/decide", {
@@ -768,9 +893,14 @@ async function applyJob(job, settings, mode, resumeTabId = null, token = null) {
       const curWin = (await chrome.tabs.get(tabId).catch(() => null))?.windowId;
       const siteClick = /company site button/i.test(decision.reason || "");
       let newTab = null;
+      const notCompany = new Set();   // tabs YOU opened meanwhile: never taken over, never closed
       for (let w = 0; w < (siteClick ? 16 : 1); w++) {
         const all = (await chrome.tabs.query({})).filter((t) => !before.has(t.id));
-        newTab = all.find((t) => t.openerTabId === tabId) || (siteClick ? all.find((t) => t.windowId === curWin) : null);
+        newTab = all.find((t) => t.openerTabId === tabId) || (siteClick ? all.find((t) => {
+          const u = t.pendingUrl || t.url || "";
+          if (u && (!/^https?:/i.test(u) || YOUR_OWN_TAB.test(u)) && u !== "about:blank") notCompany.add(t.id);
+          return t.windowId === curWin && /^https?:/i.test(u) && !notCompany.has(t.id);
+        }) : null);
         if (newTab) break;
         await sleep(500);
       }
@@ -917,6 +1047,96 @@ chrome.runtime.onInstalled.addListener(ensurePendingAlarm);
 chrome.runtime.onStartup.addListener(ensurePendingAlarm);
 ensurePendingAlarm();
 
+// ---------------------------------------------------------------- LinkedIn hiring posts (Dec 7 2026)
+// Only when you press "Read posts" in the app (message jf-lipost-read): the saved post searches (/api/lipost/config)
+// open one after another in a small READER WINDOW of their own (on top, in a corner; closed when the read ends);
+// lipost.js reads each one back to the last read and says "final"; the tab is closed and the next one opens 8-20 s later.
+// Why a window: Chrome does not draw background tabs, so LinkedIn never loaded more posts there (Dec 8: a background tab
+// read 3 posts of a search that shows 91 in a drawn tab; a window behind another is not drawn either). No timer of
+// its own: nothing happens until you press.
+// Nothing else is done on LinkedIn (no likes, comments, follows, messages). The read's state lives in storage
+// ("liprun") and a 30 s alarm keeps it moving if Chrome stops this worker between tabs.
+const LIPOST_ALARM = "jf-lipost";
+const LIPOST_TAB_MAX_MS = 260000;   // a search is read back to the last read: up to ~200 s of scrolling
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === LIPOST_ALARM) lipostStep().catch(() => {}); });
+
+async function lipostRead() {
+  const { liprun } = await chrome.storage.local.get("liprun");
+  if (liprun && Date.now() - (liprun.touched || 0) < 300000) return { running: true, i: liprun.i, total: liprun.total };
+  const cfg = await api("/api/lipost/config");
+  const urls = cfg.urls || [];
+  if (!cfg.on || !urls.length) throw new Error("LinkedIn post reading is off (li_posts.json)");
+  const wins = await chrome.windows.getAll({ windowTypes: ["normal"] });
+  const win = wins.find((w) => w.focused) || wins[0];
+  if (!win) throw new Error("Open a Chrome window first");
+  const run = { id: Math.random().toString(36).slice(2, 10), urls, since: cfg.since_min || 1440, i: 0, total: urls.length,
+                main_window: win.id, window_id: null, tab_id: null, opened_at: 0, next_at: 0, touched: Date.now() };
+  await api("/api/lipost/start", { method: "POST", body: JSON.stringify({ run_id: run.id, total: run.total }) });
+  await chrome.storage.local.set({ liprun: run });
+  chrome.alarms.create(LIPOST_ALARM, { periodInMinutes: 0.5 });
+  lipostStep().catch(() => {});
+  return { started: true, total: run.total };
+}
+
+async function lipostStep() {
+  const { liprun: run } = await chrome.storage.local.get("liprun");
+  if (!run) { chrome.alarms.clear(LIPOST_ALARM); return; }
+  const now = Date.now();
+  if (run.tab_id) {
+    if (now - run.opened_at < LIPOST_TAB_MAX_MS) return;              // still reading
+    chrome.tabs.remove(run.tab_id).catch(() => {});                   // never read (login wall, slow page): move on
+    await lipostNext(run, { posts: [], query: "", final: true, i: run.i });
+    return;
+  }
+  if (run.i >= run.total) {                                           // all searches read
+    await chrome.storage.local.remove("liprun");
+    chrome.alarms.clear(LIPOST_ALARM);
+    lipostCloseWindow(run);
+    await api("/api/lipost/ingest", { method: "POST", body: JSON.stringify({ posts: [], run_id: run.id, run_done: true }) }).catch(() => {});
+    return;
+  }
+  if (now < run.next_at) return;
+  const url = `${run.urls[run.i]}&fp_lipost=1&fp_run=${run.id}&fp_i=${run.i}&fp_since=${run.since || 1440}`;
+  run.window_id = await lipostWindow(run);
+  if (!run.window_id) return;
+  const tab = await chrome.tabs.create({ windowId: run.window_id, url, active: true });  // the drawn tab of that window
+  await chrome.storage.local.set({ liprun: { ...run, tab_id: tab.id, opened_at: now, touched: now } });
+}
+
+// The reader window: reused while it is open, made again if it was closed. On top, ~1200 x 820, in the right corner
+// of your main window, with a placeholder tab so closing a search tab never closes the window.
+async function lipostWindow(run) {
+  if (run.window_id) {
+    try { await chrome.windows.get(run.window_id); return run.window_id; } catch (e) { /* closed: make a new one */ }
+  }
+  let box = { left: 0, top: 0, width: 1280 };
+  try { box = await chrome.windows.get(run.main_window); } catch (e) {
+    const wins = await chrome.windows.getAll({ windowTypes: ["normal"] });
+    if (wins[0]) box = wins[0];
+  }
+  // desktop width: in a narrow window (~550 px) LinkedIn's layout loads NO more posts on scroll (Dec 8 trace: stuck at 3
+  // with the list scrolled to the bottom; the same search in a 1500 px tab loaded 80)
+  const width = Math.max(1100, Math.min(1280, box.width || 1280)), height = 820;
+  // on top: a window covered by another is not drawn (= no more posts load), so it must be visible while it reads
+  const w = await chrome.windows.create({ url: "about:blank", type: "normal", focused: true, width, height,
+                                          left: Math.max(0, (box.left || 0) + (box.width || 1280) - width - 20), top: (box.top || 0) + 60 });
+  return w.id;
+}
+
+function lipostCloseWindow(run) {
+  if (run && run.window_id) chrome.windows.remove(run.window_id).catch(() => {});
+}
+
+// One search is done (its tab said "final", or it timed out): close it, count it, open the next one after a pause.
+async function lipostNext(run, last) {
+  const gap = 8000 + Math.random() * 12000;
+  await chrome.storage.local.set({ liprun: { ...run, tab_id: null, i: run.i + 1, next_at: Date.now() + gap, touched: Date.now() } });
+  if (!last.posts.length) {
+    await api("/api/lipost/ingest", { method: "POST", body: JSON.stringify({ posts: [], run_id: run.id, i: last.i, final: true }) }).catch(() => {});
+  }
+  setTimeout(() => lipostStep().catch(() => {}), gap + 300);
+}
+
 async function runQueue(start) {
   if (running) {
     // A new Start replaces the run still going here (e.g. from before the app restarted): end it, then start.
@@ -1042,7 +1262,7 @@ async function waSendOne(tabId, item) {
     if (st.state === "login" && !askedLogin) {
       askedLogin = true;
       await chrome.tabs.update(tabId, { active: true });
-      await inTab(tabId, () => alert("FresherPilot: scan the QR code to log in to WhatsApp Web. Sending continues by itself after you log in.")).catch(() => {});
+      await inTab(tabId, () => alert("JobKite: scan the QR code to log in to WhatsApp Web. Sending continues by itself after you log in.")).catch(() => {});
     }
     if (st.state === "ready") {
       await sleep(800 + Math.random() * 1200);
@@ -1191,9 +1411,33 @@ async function runNaukriSweep() {
 // left by an older version is removed. The manual "jf-naukri-sweep" message still works if ever needed.
 chrome.alarms.clear("naukri-sweep");
 
+// ---------------------------------------------------------------- setup: is this Chrome signed in to the job sites?
+// Asks each site for a page of the member's own account and reads the site's one signed-in / signed-out mark. Runs only when the setup page
+// asks. No cookie or password is read and nothing is kept. true / false / null (the site did not say: a bot check, an error, offline).
+// Measured Dec 23 signed out: Naukri, Internshala and Wellfound answer 200 on their member pages, so "the page opened" proves nothing.
+const LOGIN_CHECKS = {
+  linkedin: { url: "https://www.linkedin.com/feed/", read: (r) => (/\/(login|uas|authwall|signup)/.test(r.url) ? false : r.ok && /linkedin\.com\/feed/.test(r.url) ? true : null) },
+  naukri: { url: "https://www.naukri.com/cloudgateway-mynaukri/resman-aggregator-services/v0/users/self/dashboard", headers: { appid: "105", systemid: "Naukri" },
+    read: (r) => (r.status === 401 ? false : r.ok ? true : null) },
+  indeed: { url: "https://profile.indeed.com/", read: (r) => (/secure\.indeed\.com|\/auth/.test(r.url) ? false : r.ok && /profile\.indeed\.com/.test(r.url) ? true : null) },
+  internshala: { url: "https://internshala.com/student/dashboard", read: async (r) => { const m = r.ok && (await r.text()).match(/user_id_ga\s*=\s*["']?(\d+)/); return m ? m[1] !== "0" : null; } },
+  wellfound: { url: "https://wellfound.com/jobs/applications", read: async (r) => { const m = r.ok && (await r.text()).match(/"currentUser":\s*(null|\{)/); return m ? m[1] !== "null" : null; } },
+};
+async function loginCheck(sites) {
+  const one = async (name) => {
+    const s = LOGIN_CHECKS[name];
+    if (!s) return [name, null];
+    try {
+      return [name, await s.read(await fetch(s.url, { headers: s.headers || {}, credentials: "include", cache: "no-store", signal: AbortSignal.timeout(15000) }))];
+    } catch { return [name, null]; }
+  };
+  return { version: chrome.runtime.getManifest().version, logins: Object.fromEntries(await Promise.all((sites || []).map(one))) };
+}
+
 // ---------------------------------------------------------------- messages
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === "jf-sleep") { setTimeout(() => sendResponse(true), Math.min(Number(msg.ms) || 0, 5000)); return true; }   // a hidden tab's waits
   (async () => {
     switch (msg.type) {
       case "jf-autofill": {
@@ -1204,7 +1448,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (uid && sender.tab) { applyingTab[sender.tab.id] = uid; rememberTabJob(sender.tab.id, uid); }
         return api("/api/autofill", { method: "POST", body: JSON.stringify({ ...msg.payload, uid: uid || "" }) });
       }
-      case "jf-tgpro":  // new posts of the Freshershunt Pro channel (tgwatch.js on Telegram Web) -> the app
+      case "jf-lipost-read":  // the "Read posts" button in the app
+        return lipostRead();
+      case "jf-lipost-hidden": {  // the reading tab is not drawn (window covered / minimised): bring it forward
+        const { liprun: run } = await chrome.storage.local.get("liprun");
+        if (run && run.window_id && sender.tab && sender.tab.id === run.tab_id) {
+          await chrome.windows.update(run.window_id, { focused: true, state: "normal" }).catch(() => {});
+        }
+        return { ok: true };
+      }
+      case "jf-lipost-stop": {  // end a read now (its open search tab is closed)
+        const { liprun: run } = await chrome.storage.local.get("liprun");
+        await chrome.storage.local.remove("liprun");
+        chrome.alarms.clear(LIPOST_ALARM);
+        if (run && run.tab_id) chrome.tabs.remove(run.tab_id).catch(() => {});
+        lipostCloseWindow(run);
+        if (run) await api("/api/lipost/ingest", { method: "POST", body: JSON.stringify({ posts: [], run_id: run.id, run_done: true }) }).catch(() => {});
+        return { stopped: !!run };
+      }
+      case "jf-lipost": {  // cards of a LinkedIn post search (lipost.js) -> the app; a "Read posts" tab closes after its final read
+        const { liprun: run } = await chrome.storage.local.get("liprun");
+        const mine = !!(run && msg.run_id === run.id && sender.tab && sender.tab.id === run.tab_id);
+        const res = await api("/api/lipost/ingest", { method: "POST", body: JSON.stringify({
+          posts: msg.posts || [], query: msg.query || "", run_id: mine ? run.id : "", i: msg.i || 0, final: !!(mine && msg.final),
+          trace: msg.trace }) })
+          .catch((e) => ({ error: String(e.message || e) }));
+        if (mine && msg.final) {
+          chrome.tabs.remove(sender.tab.id).catch(() => {});
+          await lipostNext(run, { posts: msg.posts || [], i: msg.i || 0 });
+        }
+        return res;
+      }
+      case "jf-tgconf":  // which private channel may be read (Settings; "" = none)
+        return api("/api/pro/config").catch(() => ({ channel: "" }));
+      case "jf-tgpro":  // new posts of that channel (tgwatch.js on Telegram Web) -> the app
         return api("/api/pro/ingest", { method: "POST", body: JSON.stringify({ messages: msg.messages }) }).catch((e) => ({ error: String(e.message || e) }));
       case "jf-resume": {
         const t = sender.tab;
@@ -1237,6 +1514,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "jf-set-token": // from the app page: the signed-in user's token
         await chrome.storage.local.set({ token: msg.token });
         return { ok: true };
+      case "jf-login-check": // from the setup page
+        return loginCheck(msg.sites);
       case "jf-ping":
         return { running, waRunning, naukriRunning, naukriSweep: (await chrome.storage.local.get("naukriSweep")).naukriSweep || null };
       case "jf-naukri-sweep": // from the app page: read Naukri searches in this browser (free)

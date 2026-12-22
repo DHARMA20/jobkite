@@ -1,10 +1,10 @@
 # Architecture
 
-FresherPilot has three parts. Only the local app needs your computer.
+JobKite has three parts. Only the local app needs your computer.
 
 | Part | Runs on | Does |
 |---|---|---|
-| **Local app** (`fresherpilot/`, `web/`, `extension/`) | your PC, when you start it | full job list and dashboard, *Fetch new jobs*, apply kit, auto-apply, portal runner, contacts, outreach |
+| **Local app** (`jobkite/`, `web/`, `extension/`) | your PC, when you start it | full job list and dashboard, *Fetch new jobs*, apply kit, auto-apply, portal runner, contacts, outreach |
 | **Cloud** (`cloud/`) | Cloudflare Worker + D1, cron every minute | reads Telegram, Naukri (Apify), Internshala, Wellfound and career pages; AI check; Telegram alerts, buttons and commands; password dashboard at `/app` |
 | **Extension** (`extension/`) | your Chrome | form autofill, board auto-apply playbooks, optional private-channel reader |
 
@@ -24,36 +24,31 @@ local app marks (applied, opened) ──POST /api/mark──▶ D1 `alerts.state
 ```
 
 - **One decision logic, two languages.** The cloud uses the local app's own prompts and rules (`cloud/deploy.py` builds
-  `cloud/src/config.json` from them); `decide()`, the title rules, the board rules and the duplicate fingerprints exist in
+  `cloud/src/config.json` from them); `brief.decide()`, the title rules, the board rules and the duplicate fingerprints exist in
   Python and JavaScript and must stay in sync (verified identical on real data). Run `python cloud/deploy.py --config` after
   any change.
 - **Cron tick (every minute).** (1) cheap Telegram "new post?" check (newest post number only); (2) one source step from an
   8-minute cycle: Apify every 2 min (Naukri every ~4), Internshala 4, Wellfound / career pages 8; a new Telegram post replaces
-  the step; (3) `dispatchReader` every 10 min (GitHub keeps one run + one waiting); (4) one AI step (≤ 10 jobs: title screen →
+  the step; (3) one AI step (≤ 10 jobs: title screen →
   facts → fit → ≤ 2 second looks) and alerts (≤ 6). Each step records `src_ok` / `src_err` for the status pages.
 - **Heartbeats.** The laptop's passive heartbeat (manual mode) doesn't pause anything; a non-passive one (the old always-on
   laptop mode) pauses the cloud readers for 15 minutes. `deploy.py` must never send one.
 
 ## 2. Filtering: what reaches you
 
-1. **Free rules** (Python `_board_reject` / `title_excluded`, JS `boardReject` / `titleExcluded`): senior / lead / manager /
-   architect / intern / non-dev words, non-software engineering, off-stack words unless the title has own-stack words,
-   "N+ yrs" in the title, board experience field ≥ `reject_from_years`, LinkedIn Director / Executive, city filter (cities +
-   Remote + nationwide; LinkedIn "Remote" searches get "Remote, " prefixed), foreign-remote locations, blocked companies,
-   postings older than 3 days (Naukri refreshed listings), Naukri internships, and posts whose own text states ≥ 3 years
-   with no fresher wording (`PRE_AI_YEARS_MIN`; 34 % of jobs skip the AI, back-tested with 0 approved lost). Posts listing
-   "N+ years" are still read by the AI when `skilled_freshers` is on (title not Senior/Lead, description ≥ 80 chars).
-2. **AI title screen** drops only clear cases.
-3. **AI facts → `decide()`**: full-time only; no internship / contract / part-time; seniority entry or unclear (Mid-Senior only
-   with freshers welcome or < 1 year); roles developer / AI-ML-data / DevOps / QA automation; 1+ years rejected unless
-   freshers are explicitly welcome (`stretch_jobs` off). "Freshers welcome" must be supported by the post (quoted evidence,
-   fresher wording or a fresher title); a board range starting at 0 is exempt. Master's / PhD requirements are rejected.
-4. **AI skill fit**: strong / partial kept; non-developer or not-fresher rejected; every rejection gets a **second look**
-   (full post, medium effort, other model family; "none" stacks stay rejected).
+**The search ("brief")** is the only source of rules. `apply/interview.py` asks until each topic is clear (work, related work, level, type, place, pay,
+notice, moving, what to avoid); `jobs/brief.py` holds the result: `want`, `roles`, `years`, `min_years` / `max_years`, `levels`, `types`, `avoid_words`,
+places and pay. No profession, skill or city is written in the code. Before the interview the brief is `OPEN` and rejects nothing.
 
-Measured: audit of 220 rejections → ~2 % wrong. Approval rates by source: Telegram 38 %, Naukri 10 %, Internshala 9 %,
-LinkedIn 6 %, Wellfound 5 %, Indeed 3 %, Careers 0.6 %. LinkedIn's experience-level filter is not used ("Not Applicable"
-holds about half the approved LinkedIn jobs).
+1. **Free rules** (`brief.title_reject`, `board_reject`; Worker `briefTitle`, `briefBoard`): a level word above the person's own, "5+ yrs" in the title,
+   years on the board that don't overlap the wanted range, words to avoid, blocked companies, places and stated pay.
+2. **AI title screen** drops only clear cases.
+3. **AI facts -> `brief.decide()`**: type of job, years asked, level, postgraduate degree, each with a quote. Ranges overlap: someone who wants 2 to under
+   5 years keeps "1-3 years" and "4-9 years", and loses "0-1", "5-8" and "freshers only". A stated number of years outranks a level word; a senior level
+   with no word for it in the post is treated as a guess, a lead or manager role never is.
+4. **AI fit**: is this the work they want, with their skills? Every rejection here gets a **second look** at the full post.
+
+`python -m scripts.check_filter` runs three invented people through this with real AI. `tests/test_brief.py` covers the rules without AI.
 
 ### AI providers (`jobs/llm_filter.py`, cloud mirror in `index.js`)
 
@@ -72,7 +67,7 @@ earlier answer for the same title + company within 7 days when the description i
   hash). The list collapses jobs sharing a key (best copy by source rank) and shows "also on".
 - **Alerts**: the only "already alerted" check is D1 `claims` (fingerprints of jobs shown: alerted or visited), kept 30 days;
   blocked dupes get an `alerts` row state `dup`, too-old ones `old` (> 30 h by real time / read time + `within_min`). Approved
-  jobs without an alert row from the last day are retried. Alerts carry a ⭐ PRIORITY banner for target companies.
+  jobs without an alert row from the last day are retried. Alerts carry a ⭐ PRIORITY banner for the companies the user marked as priority.
 - **Buttons** (✅ Applied, 👀 Seen, 🚫 Not for me) are handled by the Worker's webhook: they write `actions` (+ `applied` for ✅)
   and update the alert. The app pulls `actions` and marks the job locally; it pushes its own marks back (`/api/mark`) so the
   two sides agree.
@@ -137,11 +132,10 @@ page. Special instructions: email-your-CV posts are sent from Gmail (guards agai
 addresses); Google Forms are filled and wait for you.
 
 ### B. Company-portal runner (`site_apply.py` → `scripts/apply_site.py` → `applybot/`)
-Per job a real Chrome window (Playwright). `snap.py` → `classify.py` → rules for known states; for forms / unknown pages `plan.py`
-asks the AI for a batch of actions with complete facts + portal memory (`brain.py`, `users/<id>/site_memory/<uid>.json`),
-validated by `plan.check_plan`. `engine.py` handles accounts (per-portal derived password), OTP / verification links (Gmail
-watcher + `otp_detect`, else Telegram), cookie banners, privacy statements, resume slot detection, stuck detection (state repeats
-→ AI, then `needs_you`). The attempt ledger (sign-ins 2, reset mails 1, code mails 6 per portal per 24 h) prevents lock-outs.
+Per job a real Chrome window (Playwright). Pages with a form go to the loop in `agent.py`: observe (`observe.py`: the accessibility tree with stable
+refs), decide (one AI call returns up to a page of actions), act (`tools.py`), then read the page again. `classify.py` and fixed handlers in `engine.py` cover
+sign-in, new accounts (per-portal derived password), codes and links from Gmail, and finished or closed pages. `answerbank.py` and `person.py` answer standard
+questions without AI. A repeated state moves to a stronger model, then a screenshot model, then `needs_you`. `proof.py` reads the confirmation. The attempt ledger (sign-ins 2, reset mails 1, code mails 6 per portal per 24 h) prevents lock-outs.
 Saved logins are reused 12 hours. Submit policy `site_submit`: `verified` (Greenhouse / Lever / Ashby), `all`, `never`.
 After `needs_you` the runner stays alive and continues in the same window when a command file arrives.
 
@@ -149,25 +143,24 @@ After `needs_you` the runner stays alive and continues in the same window when a
 `route.classify(job)` → easy / site / needs_check with evidence; `route.classify_page` reads decisive page signals;
 `apply_health` ranks failure codes. Closed jobs were 44 % of early skips, hence the preflight.
 
-## 9. Pro channel (optional)
-A private Telegram channel is read by the extension (`tgwatch.js`) from an open Telegram Web tab, posted to
+## 9. Private channel (optional)
+A private Telegram channel named in Settings is read by the extension (`tgwatch.js`) from an open Telegram Web tab, posted to
 `/api/pro/ingest`, parsed by `jobs/pro_channel.py` (digest blocks, role lists, single posts; short links resolved to the real
 page) and merged like any other source.
 
 ## 10. Limits that shape the design
 
 - Cloudflare free: ~10 ms CPU and ~45 sub-requests per run → one source per minute + one AI step.
-- LinkedIn rate-limits by IP (~1 request / 2.5 s) → two reader machines.
+- LinkedIn rate-limits by IP (~1 request / 2.5 s) → one slow reader.
 - Apify's $5/month pays for Naukri only; per-run caps and a daily share (credit left / days left).
 - Groq free: 200k tokens/day per model per key, 8k/minute; NVIDIA ~10 requests/minute per key.
 - Never put `# comments` after `KEY=` in `.env`; keys are never printed or logged.
 
-See also: [`DEPLOY.md`](DEPLOY.md) (self-hosting), [`TARGET_COMPANIES.md`](TARGET_COMPANIES.md) (priority companies),
-[`HISTORY.md`](HISTORY.md) (dated fix logs and measurements).
+See also: [`DEPLOY.md`](DEPLOY.md) (self-hosting).
 
 ## Tailored resume
-`apply/me.py` (one profile file) -> `apply/tailor.py` (AI chooses content) -> `apply/resume_builder.py` (guards, fixed template, one A4 page). A bullet
-may only reword its own source bullet; a refused text falls back to the original, a refused summary to the owner's summary for that kind of role.
+`apply/resume_facts.py` (sorts the uploaded resume into jobs, points, skills; keeps only what its text says) -> `apply/me.py` (one profile file) -> `apply/tailor.py` (AI chooses content) -> `apply/resume_builder.py` (guards, fixed template, one A4 page). A bullet
+may only reword its own source bullet; a refused text falls back to the original, a refused summary to the default one.
 `skills.form_only` = skills the forms may claim but the resume never shows. Tests: `python -m tests.test_resume_builder`.
 
 ## Reading long posts

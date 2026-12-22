@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use JobKite, please cite it as below."
+title: "JobKite: open-source AI job search agent for India"
+abstract: "A local, open-source assistant that builds a job search from a resume and an interview, reads Indian job sites, filters posts with an LLM and helps the user apply."
+type: software
+authors:
+  - family-names: Chandekar
+    given-names: Rugved
+    orcid: "https://orcid.org/0009-0009-4584-0541"
+repository-code: "https://github.com/Rugvedrc/jobkite"
+license: MIT
+keywords: [job search, large language models, automation, resume, India]

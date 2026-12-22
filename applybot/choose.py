@@ -3,11 +3,11 @@
 Pure logic (no browser): actions.py asks these functions; they never touch a page.
 
     forms_for(value)      every way the wanted value may be written in a list: itself, its longer profile fact ("Government Engineering College"
-                          -> "Government Engineering College, <city>"), renamed places (Chhatrapati Sambhajinagar -> Aurangabad), the part before
+                          -> "Government Engineering College, <city>"), renamed places (Prayagraj -> Allahabad), the part before
                           a comma, ...   (generic: tables are data, the ladder is the same for every field)
     pick(rows, forms)     -> Pick(text, why, ambiguous): the ONE row that means the wanted value, or "" when nothing does / several rows tie.
                           A row means the wanted value when it contains ALL distinctive words of one form ("Government Engineering College,
-                          Aurangabad" holds every word of the Aurangabad form). Several equally good rows = ambiguous = NO guess ("first of 16").
+                          Allahabad" holds every word of the Allahabad form). Several equally good rows = ambiguous = NO guess ("first of 16").
     same_choice(shown, picked)  read-back check: does the control now show the row that was clicked?
     queries_for(value, forms)   the search ladder for typeahead lists: full text, no-bracket text, each form, each distinctive word (longest first),
                           never the same query twice (Ledger)
@@ -28,6 +28,11 @@ NO_ROWS = re.compile(r"^\W*(no (options?|results?|matches|items?|data|records)( 
 
 def norm(t: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9+#. ]+", " ", unicodedata.normalize('NFKD', (t or "")).encode('ascii', 'ignore').decode().lower().replace("&", " and "))).strip()
+
+
+def plain_place(t: str) -> str:
+    """A place without the words that only say what kind of place it is ("State of ...", "Union Territory of ...")."""
+    return re.sub(r"^(state|union territory|province|republic|national capital territory|nct) of (the )?", "", norm(t)).strip()
 
 
 def tokens(t: str) -> list[str]:
@@ -119,7 +124,7 @@ def pick(rows: list[str], forms: list[str], allow_other: bool = False) -> Pick:
     if not rows:
         return Pick()
     rtok = {r: set(tokens(r)) for r in rows}
-    # A CUT form (its words are a strict part of an earlier form: "Government Engineering College" from "..., Chhatrapati Sambhajinagar",
+    # A CUT form (its words are a strict part of an earlier form: "Government Engineering College" from "..., Prayagraj",
     # "Bachelor of Engineering" from "... (Information Technology)") dropped the words that told rows apart. Through a cut form a row may hold
     # nothing beyond the full forms' words: "Government Engineering College, Ahmedabad" puts ANOTHER place where ours was dropped (Dec 5:
     # a virtualized list showed that one row and it was taken). Full forms keep "extra words are fine" ("Python" -> "Python (Programming Language)").
@@ -154,7 +159,15 @@ def pick(rows: list[str], forms: list[str], allow_other: bool = False) -> Pick:
 
 def same_choice(shown: str, picked: str) -> bool:
     """Read-back check: does the control show the row that was clicked? (chip text, button text or input value; extra words around it are fine)"""
+    ns, np = norm(shown), norm(picked)
+    if ns and ns == np:   # "No" == "No": tokens() drops short words, so every "No" dropdown read as failed and cost ~10 s (Dec 22)
+        return True
+    yn = re.match(r"(yes|no)\b", np)
+    if yn and re.match(r"(yes|no)\b", ns) and re.match(r"(yes|no)\b", ns).group(1) != yn.group(1):
+        return False
     a, b = set(tokens(shown)), set(tokens(picked))
+    if not b and np:   # the row is only short words ("No", "X"): the control must show it as its first words ("No Required")
+        return bool(re.match(rf"{re.escape(np)}(?![a-z0-9])", ns))
     if not (a and b):
         return False
     if b <= a:   # the control shows MORE words: fine only when they come after ("Python (Programming Language)"), never before
@@ -220,6 +233,9 @@ def match_option(value: str, options: list[str], allow_other: bool = False) -> s
     exact = [o for o in rows if norm(o) == nv]
     if len(exact) >= 1:
         return exact[0]
+    plain = [o for o in rows if plain_place(o) == plain_place(value)]   # "State of Maharashtra" (OpenText, Dec 22) is Maharashtra
+    if len(plain) == 1 and plain_place(value):
+        return plain[0]
     neg = bool(_NEG.search(nv))
     same = [o for o in rows if bool(_NEG.search(norm(o))) == neg] or []
     if nv in {"yes", "true", "y"}:

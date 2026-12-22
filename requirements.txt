@@ -13,3 +13,7 @@ ddgs>=9.0                    # free web search for contacts
 dnspython>=2.6               # MX check for company email domains
 google-auth>=2.30          # verifies Sign in with Google tokens
 openai>=1.40                 # NVIDIA fallback AI keys (OpenAI-compatible API)
+orjson>=3.10                 # fast reading / writing of the job files
+curl_cffi>=0.7               # free Naukri search
+playwright>=1.48             # company-site applications + tailored resume (uses your installed Chrome)
+pypdf>=5.0                   # checks the tailored resume

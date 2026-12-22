@@ -145,6 +145,7 @@ def main() -> int:
     cloud.ai = local_ai
     cloud.alive = lambda job_id: None
     cloud.account = lambda domain, email: None
+    os.environ.setdefault("APPLYBOT_PREFER", "nvidia")   # practice runs never spend the live Groq quota (Dec 22: they had used up the day's 800k tokens)
     os.environ.setdefault("APPLYBOT_CACHE_DIR", tempfile.mkdtemp(prefix="labcache_"))
     from playwright.sync_api import sync_playwright
     from applybot.engine import Run

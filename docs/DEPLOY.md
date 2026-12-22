@@ -1,4 +1,4 @@
-# Deploying FresherPilot (private, invite-only)
+# Deploying JobKite (private, invite-only)
 
 Two ways; both give you an HTTPS address like `https://jobs.<your-domain>` through **Cloudflare
 Tunnel** (free; no router ports opened; the app itself only listens on 127.0.0.1).
@@ -11,7 +11,7 @@ Tunnel** (free; no router ports opened; the app itself only listens on 127.0.0.1
 
 ## 1. Google sign-in (both options, ~10 min)
 1. https://console.cloud.google.com → new project → **APIs & Services → OAuth consent screen**:
-   External, app name "FresherPilot", your email, links `https://<your-domain>/privacy` and
+   External, app name "JobKite", your email, links `https://<your-domain>/privacy` and
    `https://<your-domain>/terms`. Leave it in **Testing** and add each invitee's Gmail as a test user (up to 100).
 2. **Credentials → Create credentials → OAuth client ID → Web application**. Authorized JavaScript
    origins: `https://<your-domain>` (and `http://localhost:8000` for local use).
@@ -21,7 +21,7 @@ Tunnel** (free; no router ports opened; the app itself only listens on 127.0.0.1
 
 ## 2. Cloudflare Tunnel token (both options)
 You need a domain on Cloudflare (free plan is fine). Cloudflare dashboard → **Zero Trust → Networks →
-Tunnels → Create a tunnel** (Cloudflared) → name it `fresherpilot` → copy the **token** → add a
+Tunnels → Create a tunnel** (Cloudflared) → name it `jobkite` → copy the **token** → add a
 **Public hostname**: `jobs.<your-domain>` → Service `http://localhost:8000`.
 
 Recommended: **Zero Trust → Access → Applications** → add `jobs.<your-domain>` with a policy
@@ -37,7 +37,7 @@ Run `scripts\run_forever.cmd`: it starts the app and starts it again within 5 s 
 `logs\supervisor_stop` to end it).
 Laptop: Control Panel → Power Options → "Choose what closing the lid does" → *Do nothing* (plugged in).
 
-Cloudflare Workers / Pages (`wrangler`) can't run FresherPilot: it is a long-running Python server
+Cloudflare Workers / Pages (`wrangler`) can't run JobKite: it is a long-running Python server
 with background readers and local files, and LinkedIn blocks cloud IPs. Cloudflare's part is only the
 Tunnel above (an address to reach the PC from your phone); Telegram alerts need no tunnel.
 
@@ -46,15 +46,15 @@ Tunnel above (an address to reach the PC from your phone); Telegram alerts need 
    **Ubuntu 24.04**, shape **Ampere A1** (2 OCPU, 12 GB is plenty). If it says "out of capacity", try
    another availability domain or later. Save the SSH key it gives you.
 2. Copy the project to the VM (from your PC, in the project folder):
-   `scp -i <key> -r main.py fresherpilot web extension deploy docs requirements.txt .env.example ubuntu@<VM-IP>:~/fresherpilot/`
+   `scp -i <key> -r main.py jobkite web extension deploy docs requirements.txt .env.example ubuntu@<VM-IP>:~/jobkite/`
    To bring your existing accounts too, also copy `users` and `.env`.
 3. On the VM: `ssh -i <key> ubuntu@<VM-IP>`, then
-   `cd ~/fresherpilot && bash deploy/setup_server.sh <TUNNEL_TOKEN>`
-4. Edit `~/fresherpilot/.env` (Google client ID etc.), then `sudo systemctl restart fresherpilot`.
+   `cd ~/jobkite && bash deploy/setup_server.sh <TUNNEL_TOKEN>`
+4. Edit `~/jobkite/.env` (Google client ID etc.), then `sudo systemctl restart jobkite`.
 5. Open `https://jobs.<your-domain>` and sign in.
 
-Day to day: logs `journalctl -u fresherpilot -f` · restart `sudo systemctl restart fresherpilot` ·
-after copying new code `bash deploy/update.sh` · backups: daily in `~/fresherpilot-backups` (14 days).
+Day to day: logs `journalctl -u jobkite -f` · restart `sudo systemctl restart jobkite` ·
+after copying new code `bash deploy/update.sh` · backups: daily in `~/jobkite-backups` (14 days).
 
 If LinkedIn shows "rate-limiting this computer" for hours on the VM, its cloud IP is blocked: the other
 boards keep working; run the app on your PC (option A) if LinkedIn matters most.
@@ -66,7 +66,7 @@ Terms, and the setup page walks them through: free Groq key → resume → citie
 Remove a member in Settings to delete their account and data.
 
 ## 4. Browser extension (optional, each member)
-For form autofill / auto-apply / Naukri sweep: load `extension/` in Chrome (Developer mode → Load
+For form autofill / auto-apply: load `extension/` in Chrome (Developer mode → Load
 unpacked), set the server to `https://jobs.<your-domain>` in its popup, then open the app once.
 
 ## Notes

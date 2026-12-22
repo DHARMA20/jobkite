@@ -22,19 +22,28 @@ NEG = [  # (name, subject, body, sender, headers)
     ("plain hello", "Meeting tomorrow", "Hi, can we meet at 4:30 tomorrow? Room 204. Thanks.", "friend@gmail.com", {}),
     ("promo with number", "Flat 50% off", "Use coupon SAVE50 and get 50% off. Sale ends 30 Nov 2026. Unsubscribe here.", "promo@brand.com", {"Precedence": "bulk"}),
 ]
-bad = 0
-for name, subj, body, snd, want in POS:
-    r = detect(subj, body, "", snd)
-    if not (is_otp(r) and r["code"] == want):
-        bad += 1; print("FAIL +", name, r)
-for name, subj, body, snd, hdr in NEG:
-    r = detect(subj, body, "", snd, hdr)
-    if is_otp(r):
-        bad += 1; print("FAIL -", name, r)
-# html: code in bold only
-h = '<p>Thanks for visiting.</p><p>Your identifier:</p><p style="font-size:32px;letter-spacing:6px"><b>615207</b></p><p>Valid for 10 minutes.</p>'
-r = detect("Welcome to Acme", "", h, "hello@acme.com")
-if not (is_otp(r) and r["code"] == "615207"):
-    bad += 1; print("FAIL html", r)
-print(f"{len(POS) + len(NEG) + 1 - bad}/{len(POS) + len(NEG) + 1} otp detector fixtures ok")
-sys.exit(1 if bad else 0)
+def run_checks() -> int:
+    bad = 0
+    for name, subj, body, snd, want in POS:
+        r = detect(subj, body, "", snd)
+        if not (is_otp(r) and r["code"] == want):
+            bad += 1; print("FAIL +", name, r)
+    for name, subj, body, snd, hdr in NEG:
+        r = detect(subj, body, "", snd, hdr)
+        if is_otp(r):
+            bad += 1; print("FAIL -", name, r)
+    # html: code in bold only
+    h = '<p>Thanks for visiting.</p><p>Your identifier:</p><p style="font-size:32px;letter-spacing:6px"><b>615207</b></p><p>Valid for 10 minutes.</p>'
+    r = detect("Welcome to Acme", "", h, "hello@acme.com")
+    if not (is_otp(r) and r["code"] == "615207"):
+        bad += 1; print("FAIL html", r)
+    print(f"{len(POS) + len(NEG) + 1 - bad}/{len(POS) + len(NEG) + 1} otp detector fixtures ok")
+    return 1 if bad else 0
+
+
+def test_otp_detect() -> None:
+    assert run_checks() == 0
+
+
+if __name__ == "__main__":
+    sys.exit(run_checks())

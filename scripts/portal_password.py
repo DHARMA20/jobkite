@@ -3,7 +3,7 @@ Same derivation as applybot/cloud.py (HMAC of the host with APPLY_PW_SECRET from
 import base64, hashlib, hmac, sys
 from dotenv import dotenv_values
 
-from fresherpilot.core.users import ROOT
+from jobkite.core.users import ROOT
 key = dotenv_values(ROOT / ".env").get("APPLY_PW_SECRET", "")
 for host in sys.argv[1:]:
     d = hmac.new(key.encode(), host.lower().encode(), hashlib.sha256).digest()

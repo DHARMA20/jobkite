@@ -23,7 +23,7 @@ def check(name: str, got, want) -> None:
 
 
 def t_browser_closed() -> None:
-    from fresherpilot.apply import autoapply, failures
+    from jobkite.apply import autoapply, failures
 
     for d in ("No current window", "No tab with id: 12345", "The tab was closed", "tab closed (if you applied there, press “I applied” next time)",
               "needs you: The Chrome window was closed before the application finished"):
@@ -35,7 +35,7 @@ def t_browser_closed() -> None:
     check("5 closed-window failures: LinkedIn not paused", failures.tripped_sources(log), {})
     log2 = [{"at": now, "event": "skipped", "uid": f"LinkedIn:{i}", "detail": "too many steps"} for i in range(3)]
     check("3 real breakages still pause it", failures.tripped_sources(log2), {"LinkedIn": 3})
-    from fresherpilot.apply import attempts
+    from jobkite.apply import attempts
 
     check("retry ledger: 'tab closed' is NOT a closed posting",
           attempts.classify_detail("skipped", "tab closed (if you applied there, press “I applied” next time)") != "closed", True)
@@ -50,7 +50,7 @@ def _body(history, caps=True, url="https://www.linkedin.com/jobs/view/1/"):
 
 
 def t_escalation() -> None:
-    from fresherpilot.apply import autoapply
+    from jobkite.apply import autoapply
 
     loop = ["click ab (Next)"] * 6
     check("loop + new extension -> vision", autoapply._decide(_body(loop))["action"], "vision")
@@ -66,7 +66,7 @@ def t_escalation() -> None:
 
 
 def t_eyes_guards() -> None:
-    from fresherpilot.apply import eyes
+    from jobkite.apply import eyes
 
     marks = [{"n": 1, "tag": "button", "type": "", "text": "Cancel"},
              {"n": 2, "tag": "input", "type": "text", "text": "", "q": "Email address"},
@@ -153,7 +153,7 @@ def t_browser(live: bool) -> None:
         page.evaluate(f"() => window.__jfAgent.boxAct({combo['n']}, 'click', '')")
         check("act: custom dropdown opened", page.is_visible("#list"), True)
         if live:   # END TO END: a fresh stuck form; only the eyes act (max 8 actions) until the application is submitted
-            from fresherpilot.apply import eyes
+            from jobkite.apply import eyes
 
             page.set_content(MOCK)
             page.add_script_tag(content=agent)
@@ -227,7 +227,7 @@ def t_gform(live: bool) -> None:
         empty = page.evaluate("() => window.__jfAgent.emptyRequired()")
         check("gform: the page's 'This is a required question' is seen", any("Passing Year" in q for q in empty), True)
         if live:
-            from fresherpilot.apply import eyes
+            from jobkite.apply import eyes
 
             def look(why, history):
                 marks = page.evaluate("() => window.__jfAgent.markBoxes(70, false)")
@@ -293,6 +293,20 @@ def t_indeed_native_radios() -> None:
         page.check("input[name=qrel][value=no]")
         check("indeed radios: all answered = nothing empty", page.evaluate("() => window.__jfAgent.emptyRequired()"), [])
         b.close()
+
+
+def test_autoapply_eyes() -> None:
+    from jobkite.core import users
+
+    FAILS.clear()
+    users.local_token()
+    t_browser_closed()
+    t_escalation()
+    t_eyes_guards()
+    t_browser(False)
+    t_gform(False)
+    t_indeed_native_radios()
+    assert not FAILS, FAILS
 
 
 if __name__ == "__main__":

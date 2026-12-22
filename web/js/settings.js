@@ -1,7 +1,7 @@
 /* Settings: API keys, Telegram, search preferences, account, data. Profile: applicant details used to fill forms. */
 (() => {
   const { $, $$, esc, I, api, toast, bus, sleep } = FP;
-  const LISTS = ["skills", "roles", "linkedin_titles", "off_stack", "locations", "accept_cities", "telegram_channels"];
+  const LISTS = ["skills", "telegram_channels"], BRIEF = ["roles", "cities", "avoid_words", "keep_words"];
   const KEYS = [["GROQ_API_KEY", "Groq API key(s)", "Comma-separated. Used in order; the next takes over when one hits its daily limit.", "gsk_…"], ["NVIDIA_API_KEY", "NVIDIA API key(s)", "Optional backup (build.nvidia.com). Used when Groq's main models are used up.", "nvapi-…"], ["APIFY_API_KEY", "Apify API token", "Used for Naukri jobs. The free $5/month plan is enough.", "apify_api_…"], ["GMAIL_ADDRESS", "Gmail address", "Used to send outreach emails.", "you@gmail.com", false], ["GMAIL_APP_PASSWORD", "Gmail app password", "Create one at myaccount.google.com/apppasswords.", ""], ["TELEGRAM_BOT_TOKEN", "Telegram bot token", "From @BotFather. Needed for job alerts.", "123456789:AA…"]];
   let root, me, offs = [];
 
@@ -25,7 +25,7 @@
   }
 
   function render() {
-    const s = me.prefs || {}, u = me.user || {}, list = (k) => (s[k] || []).map((x) => String(x).trim()).filter(Boolean);
+    const s = me.prefs || {}, b = s.brief || {}, u = me.user || {}, list = (k) => (s[k] || []).map((x) => String(x).trim()).filter(Boolean);
     root.innerHTML = `<div class="page-head"><div><h1>Settings</h1><p>Signed in as <b style="color:var(--text)">${esc(u.username)}</b>${u.owner ? ' <span class="chip accent">owner</span>' : ""}</p></div><button class="btn" id="logout">${I("logout")} Log out</button></div>
     <div class="settings"><nav class="snav">${[["keys", "API keys"], ["telegram", "Telegram alerts"], ["search", "Job search"], ["account", "Account"], ["data", "Your data"]].map(([k, l]) => `<a href="#/settings" data-jump="${k}">${l}</a>`).join("")}</nav><div>
       <section class="card sec" id="sec-keys"><div class="card-head"><div><h2>API keys</h2><p class="sub">Stored encrypted, only usable while you're logged in. Saved keys show a green check.</p></div></div><div class="form">
@@ -35,22 +35,24 @@
         <ol class="muted small" style="margin:0 0 14px 18px;line-height:1.8"><li>In Telegram open <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a>, send <code>/newbot</code>, pick a name and a username ending in “bot”.</li><li>Paste the token above in <b>Telegram bot token</b> and press <b>Save keys</b>.</li><li>Press <b>Connect Telegram</b>, open the link and tap <b>Start</b>.</li></ol>
         <p class="small" id="tgStatus">Checking…</p><div class="row" style="margin-top:12px"><button class="btn primary" id="tgConnect">Connect Telegram</button><button class="btn" id="tgTest">Send a test message</button><span class="msg" id="tgMsg"></span></div></section>
       <section class="card sec" id="sec-search"><div class="card-head"><div><h2>Job search</h2><p class="sub">The AI matches every job against these. Changes apply from the next fetch.</p></div></div><div class="form">
-        ${field("summary", "Summary", `<textarea class="textarea" id="summary" rows="2">${esc(s.summary || "")}</textarea>`, "What you do and want, in a sentence or two.")}
-        <div class="grid-2">${field("target_area", "Jobs that fit you", `<input class="input" id="target_area" value="${esc(s.target_area || "")}">`)}${field("headline", "Who you are (used in messages)", `<input class="input" id="headline" value="${esc(s.headline || "")}">`)}</div>
-        <div class="grid-2">${field("experience_years", "Years of full-time experience", `<input class="input" id="experience_years" type="number" min="0" step="0.5" value="${esc(s.experience_years ?? "")}">`)}${field("reject_from_years", "Hide jobs asking this many years or more", `<input class="input" id="reject_from_years" type="number" min="1" step="1" value="${esc(s.reject_from_years ?? 1)}">`)}</div>
-        <label class="check"><input type="checkbox" id="skilled_freshers" ${s.skilled_freshers !== false ? "checked" : ""}><span>Keep jobs that list years (e.g. “3-5 yrs”) but say skilled freshers / strong projects are welcome</span></label>
-        <label class="check"><input type="checkbox" id="stretch_jobs" ${s.stretch_jobs ? "checked" : ""}><span>Also show jobs asking for one year more (e.g. “1-3 yrs”) as “stretch” jobs</span></label>
-        ${field("roles", "Job titles to search", tagBox("roles", list("roles"), "e.g. python developer"), "Used for Naukri, Indeed and Internshala.")}
-        ${field("linkedin_titles", "LinkedIn searches: job titles (up to 10)", tagBox("linkedin_titles", list("linkedin_titles")), "Also used for Wellfound.")}
-        ${field("linkedin_queries", "Extra LinkedIn searches, one per line", `<textarea class="textarea" id="linkedin_queries" rows="3">${esc((s.linkedin_queries || []).join("\n"))}</textarea>`, "LinkedIn's OR / AND / “quotes” work. Up to 6.")}
-        ${field("accept_cities", "Only these cities (filter)", tagBox("accept_cities", list("accept_cities"), "e.g. Pune, Surat"), "Elsewhere / remote: only priority companies or a stated salary at or above the limit below; alert only. Empty = everywhere.")}${field("far_min_lpa", "Far away: lowest salary (LPA)", `<input class="input" type="number" id="far_min_lpa" value="${esc(s.far_min_lpa ?? 8)}">`)}
-        ${field("locations", "Search cities", tagBox("locations", list("locations"), "e.g. Pune, Remote"), "Empty = all of India. Each extra city adds LinkedIn searches.")}
-        ${field("telegram_channels", "Telegram job channels", tagBox("telegram_channels", list("telegram_channels"), "channel name or t.me link"), "Public channels, free.")}
-        ${field("off_stack", "Technologies you don't work with", tagBox("off_stack", list("off_stack")), "Jobs with these in the title are skipped for free.")}
+        ${b.roles ? "" : `<p class="msg bad">Your search isn't set up yet.</p>`}<p class="small muted" style="margin:0">Want something quite different? <a href="/setup#goal">Do the interview again</a>, or fine-tune it here.</p>
+        ${field("want", "The work you want", `<textarea class="textarea" id="want" rows="4">${esc(b.want || "")}</textarea>`, "In your own words: what you want, what you would also take, what you don't want. The AI checks every job against this.")}
+        ${field("roles", "Job titles to search", tagBox("roles", b.roles || [], "e.g. staff nurse"))}
+        <div class="grid-2">${field("min_years", "Experience a job asks for: from (years)", `<input class="input" id="min_years" type="number" min="0" step="0.5" value="${esc(b.min_years ?? 0)}">`)}${field("max_years", "...up to (years)", `<input class="input" id="max_years" type="number" min="0" step="0.1" value="${esc(b.max_years ?? "")}">`, "For “less than 5” write 4.9.")}</div>
+        ${field("cities", "Cities", tagBox("cities", b.cities || [], "e.g. Nagpur"), "Empty = anywhere in India.")}
+        <div class="grid-2">${field("remote", "Remote work", `<select class="select" id="remote">${[["yes", "Fine"], ["no", "No"], ["only", "Only remote"]].map(([k, l]) => `<option value="${k}" ${b.remote === k ? "selected" : ""}>${l}</option>`).join("")}</select>`)}${field("min_pay_lpa", "Lowest pay (LPA, 0 = any)", `<input class="input" id="min_pay_lpa" type="number" min="0" step="0.5" value="${esc(b.min_pay_lpa ?? 0)}">`)}</div>
+        ${field("avoid_words", "Skip titles with these words", tagBox("avoid_words", b.avoid_words || []), "Skipped before the AI reads them.")}
+        ${field("keep_words", "...unless the title also has one of these", tagBox("keep_words", b.keep_words || []))}
+        <div class="grid-2">${field("headline", "Who you are (used in messages)", `<input class="input" id="headline" value="${esc(s.headline || "")}">`)}${field("summary", "About you, in a sentence", `<input class="input" id="summary" value="${esc(s.summary || "")}">`)}</div>
         ${field("skills", "Skills", tagBox("skills", list("skills")), "Empty = read from your resume.")}
-        ${field("blocked_companies", "Blocked companies, one per line", `<textarea class="textarea" id="blocked_companies" rows="3" placeholder="Bajaj Finance">${esc((s.blocked_companies || []).join("\n"))}</textarea>`, "Their jobs never reach you and are never auto-applied.")}
-        <div class="row"><button class="btn primary" id="savePrefs">Save search settings</button><a class="btn ghost" href="/onboarding">Upload a new resume…</a><span class="msg" id="prefsMsg"></span></div></div></section>
-      <section class="card sec" id="sec-resume"><div class="card-head"><div><h2>Tailored resume</h2><p class="sub">For every application, your resume is reordered for that job: headline, summary, skills, projects and bold phrases. Facts and bullet text never change (the master is <code>resume_master.json</code>).</p></div></div>
+        ${field("linkedin_queries", "Extra LinkedIn searches, one per line", `<textarea class="textarea" id="linkedin_queries" rows="3">${esc((s.linkedin_queries || []).join("\n"))}</textarea>`, "LinkedIn's OR / AND / “quotes” work. Up to 6.")}
+        ${field("telegram_channels", "Telegram job channels", tagBox("telegram_channels", list("telegram_channels"), "channel name or t.me link"), "Public channels, free.")}
+        ${field("watch_channel", "A private Telegram channel you are in", `<input class="input" id="watch_channel" value="${esc(s.watch_channel || "")}" placeholder="its name, as Telegram shows it">`, "The extension reads new posts of this one channel while it is open in Telegram Web. Empty = none.")}
+        ${field("priority_companies", "Dream companies, one per line", `<textarea class="textarea" id="priority_companies" rows="3">${esc((s.priority_companies || []).join("\n"))}</textarea>`, "Starred in alerts, and shown even when the job is in another city.")}
+        ${field("far_min_lpa", "Show other cities from this pay (LPA, 0 = never)", `<input class="input" type="number" min="0" id="far_min_lpa" value="${esc(s.far_min_lpa ?? 0)}">`)}
+        ${field("blocked_companies", "Blocked companies, one per line", `<textarea class="textarea" id="blocked_companies" rows="3">${esc((s.blocked_companies || []).join("\n"))}</textarea>`, "Their jobs never reach you and are never auto-applied.")}
+        <div class="row"><button class="btn primary" id="savePrefs">Save search settings</button><a class="btn ghost" href="/setup#resume">Upload a new resume…</a><span class="msg" id="prefsMsg"></span></div></div></section>
+      <section class="card sec" id="sec-resume"><div class="card-head"><div><h2>Tailored resume</h2><p class="sub">For every application, your resume is reordered for that job: headline, summary, skills, projects and bold phrases. It can reword your own lines, but never adds a skill, a number or a job you don't have.</p></div></div>
         <label class="check"><input type="checkbox" id="tailor_on"><span>Upload a tailored resume when applying (Easy Apply and company sites). Off = always the same resume.</span></label><span class="msg" id="tailorMsg"></span></section>
       ${me.needs_consent ? `<section class="card sec"><div class="card-head"><h2>Updated terms</h2></div><p class="muted small">Please read the updated <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy Policy</a>.</p><div class="row" style="margin-top:12px"><button class="btn primary" id="acceptTerms">I agree</button></div></section>` : ""}
       <section class="card sec" id="sec-account"><div class="card-head"><h2>Account</h2></div>
@@ -61,7 +63,19 @@
         ${u.owner ? "" : `<div class="row" style="margin-top:14px"><input class="input" id="deleteConfirm" placeholder="Type DELETE to confirm" style="max-width:240px"><button class="btn danger" id="deleteAccount">${I("trash")} Delete my account</button><span class="msg" id="deleteMsg"></span></div>`}</section></div></div>`;
     loadTelegram(); if (u.owner) loadInvites(); googleLink();
     api("/api/resume/tailor", { quiet: true }).then((d) => { const c = $("#tailor_on", root); if (c) c.checked = !!d.on; }).catch(() => {});
-    $("#tailor_on", root)?.addEventListener("change", async (e) => { try { const d = await api("/api/resume/tailor", { json: { on: e.target.checked } }); toast(d.on ? "Tailored resumes on" : "Tailored resumes off", { kind: "good" }); } catch (err) { toast(err.message, { kind: "bad" }); e.target.checked = !e.target.checked; } });
+    $("#tailor_on", root)?.addEventListener("change", async (e) => {
+      const box = e.target, msg = $("#tailorMsg", root);
+      try {
+        if (box.checked) {   // look at it before a company does
+          box.disabled = true; msg.textContent = "Reading your resume and making the first one. About half a minute…";
+          const r = await api("/api/resume/build", { json: {} });
+          msg.innerHTML = `<a href="${esc(r.url)}" target="_blank" rel="noopener">Look at your resume in this layout</a>. If something is missing, turn this off: your own PDF is sent then.`;
+        } else msg.textContent = "";
+        const d = await api("/api/resume/tailor", { json: { on: box.checked } });
+        toast(d.on ? "Tailored resumes on" : "Tailored resumes off", { kind: "good" });
+      } catch (err) { msg.textContent = err.message; box.checked = !box.checked; }
+      box.disabled = false;
+    });
   }
 
   function googleLink() {
@@ -81,9 +95,9 @@
   }
   async function savePrefs() {
     const v = (id) => $("#" + id, root).value.trim(), lines = (id) => v(id).split("\n").map((x) => x.trim()).filter(Boolean);
-    const p = { summary: v("summary"), target_area: v("target_area"), headline: v("headline"), experience_years: Number(v("experience_years") || 0), reject_from_years: Math.max(1, Number(v("reject_from_years") || 1)), stretch_jobs: $("#stretch_jobs", root).checked, skilled_freshers: $("#skilled_freshers", root).checked, blocked_companies: lines("blocked_companies"), far_min_lpa: Number(v("far_min_lpa") || 0) };
-    for (const k of LISTS) p[k] = tagVals(k); p.linkedin_titles = p.linkedin_titles.slice(0, 10); p.linkedin_queries = lines("linkedin_queries").slice(0, 6);
-    p.off_stack = p.off_stack.map((w) => (/^[a-z]+$/i.test(w) ? w.toLowerCase() + " " : w.toLowerCase()));
+    const p = { summary: v("summary"), headline: v("headline"), watch_channel: v("watch_channel"), blocked_companies: lines("blocked_companies"), priority_companies: lines("priority_companies"), far_min_lpa: Number(v("far_min_lpa") || 0), linkedin_queries: lines("linkedin_queries").slice(0, 6) };
+    for (const k of LISTS) p[k] = tagVals(k);
+    if ((me.prefs.brief || {}).roles) { p.brief = { want: v("want"), min_years: Number(v("min_years") || 0), max_years: Number(v("max_years") || 0), remote: v("remote"), min_pay_lpa: Number(v("min_pay_lpa") || 0) }; for (const k of BRIEF) p.brief[k] = tagVals(k); }
     const b = $("#savePrefs", root); b.classList.add("busy");
     try { await api("/api/account/prefs", { method: "PUT", json: p }); toast("Search settings saved. They apply from the next fetch.", { kind: "good" }); msg("prefsMsg", "Saved"); } catch (e) { msg("prefsMsg", "Couldn't save", "bad"); toast(e.message, { kind: "bad" }); } finally { b.classList.remove("busy"); }
   }
@@ -109,7 +123,7 @@
   };
 
   /* ---------------------------------------------------------------- profile */
-  const LABELS = { first_name: "First name", middle_name: "Middle name", last_name: "Last name", full_name: "Full name", email: "Email", phone: "Phone (10 digits)", phone_country_code: "Country code", city: "City", state: "State", country: "Country", pincode: "Pincode", address: "Address", date_of_birth: "Date of birth (YYYY-MM-DD)", gender: "Gender", nationality: "Nationality", linkedin: "LinkedIn URL", github: "GitHub URL", portfolio: "Portfolio / website", leetcode: "LeetCode URL", total_experience_years: "Total experience (years)", relevant_experience: "Relevant experience", current_company: "Current company", current_ctc_lpa: "Current CTC (LPA)", expected_ctc_lpa: "Expected CTC (LPA)", notice_period: "Notice period", willing_to_relocate: "Willing to relocate", preferred_locations: "Preferred locations", work_mode: "Work mode", authorized_to_work_in_india: "Authorized to work in India", requires_visa_sponsorship: "Needs visa sponsorship", graduation_year: "Graduation year", available_from: "Available from", disability: "Disability", veteran: "Veteran", caste_category: "Category (optional)", hispanic_latino: "Hispanic / Latino (US forms)", race_ethnicity: "Race / ethnicity (US forms)", end_year: "End year", start_year: "Start year", cgpa: "CGPA", percentage: "Percentage" };
+  const LABELS = { first_name: "First name", middle_name: "Middle name", last_name: "Last name", full_name: "Full name", email: "Email", phone: "Phone (10 digits)", phone_country_code: "Country code", city: "City", state: "State", country: "Country", pincode: "Pincode", address: "Address", date_of_birth: "Date of birth (YYYY-MM-DD)", gender: "Gender", nationality: "Nationality", linkedin: "LinkedIn URL", github: "GitHub URL", portfolio: "Portfolio / website", leetcode: "LeetCode URL", total_experience_years: "Total experience (years)", relevant_experience: "Relevant experience", current_company: "Current company", current_ctc_lpa: "Current CTC (LPA)", expected_ctc_lpa: "Expected CTC (LPA)", notice_period: "Notice period", willing_to_relocate: "Willing to relocate", preferred_locations: "Preferred locations", work_mode: "Work mode", authorized_to_work_in_india: "Authorized to work in India", requires_visa_sponsorship: "Needs visa sponsorship", graduation_year: "Graduation year", shifts: "Night / rotating shifts OK? (Yes / No)", travel: "Travel for work OK? (Yes / No)", bond: "Service bond OK? (Yes / No)", nothing_to_declare: "No criminal case, bond, backlog or relative to declare (Yes)", core_skills: "Main skills (best first)", other_skills: "Other skills", languages: "Languages you speak", available_from: "Available from", disability: "Disability", veteran: "Veteran", caste_category: "Category (optional)", hispanic_latino: "Hispanic / Latino (US forms)", race_ethnicity: "Race / ethnicity (US forms)", end_year: "End year", start_year: "Start year", cgpa: "CGPA", percentage: "Percentage" };
   const TITLES = { personal: "Personal details", links: "Links", job_preferences: "Job preferences", diversity: "Diversity questions (optional; blank = “prefer not to say”)", education: "Education", experience: "Work experience", custom_answers: "Saved answers" };
   const pretty = (k) => LABELS[k] || k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
   let prof = null, missing = [];

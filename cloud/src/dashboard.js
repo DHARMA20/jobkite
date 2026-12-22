@@ -55,15 +55,15 @@ form.login button{width:100%;padding:10px;border:0;border-radius:8px;background:
 
 function loginPage(msg = "") {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FresherPilot</title><meta name="robots" content="noindex"><style>${STYLE}</style></head><body>
-<form class="login" method="post" action="/app/login"><h1>FresherPilot</h1><p class="meta">Enter the password to see your jobs.</p>
+<title>JobKite</title><meta name="robots" content="noindex"><style>${STYLE}</style></head><body>
+<form class="login" method="post" action="/app/login"><h1>JobKite</h1><p class="meta">Enter the password to see your jobs.</p>
 <input type="password" name="password" autocomplete="current-password" autofocus required>
 ${msg ? `<p class="err">${msg}</p>` : ""}<button>Open</button></form></body></html>`;
 }
 
 const APP = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FresherPilot</title><meta name="robots" content="noindex"><style>${STYLE}</style></head><body>
-<header><h1>FresherPilot</h1><div class="tabs"><button data-t="jobs" class="on">Jobs</button> <button data-t="pipeline">Pipeline</button> <button data-t="stats">Stats</button></div>
+<title>JobKite</title><meta name="robots" content="noindex"><style>${STYLE}</style></head><body>
+<header><h1>JobKite</h1><div class="tabs"><button data-t="jobs" class="on">Jobs</button> <button data-t="pipeline">Pipeline</button> <button data-t="stats">Stats</button></div>
 <div class="f"><select id="days"><option value="1">Last 24 h</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="21">21 days</option></select>
 <select id="show"><option value="open">Not marked</option><option value="all">All approved</option><option value="applied">Applied</option></select>
 <select id="mode"><option value="">Any apply</option><option value="easy">📱 Easy Apply</option><option value="site">💻 Company site</option></select></div></header>

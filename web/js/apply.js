@@ -34,7 +34,7 @@
     FP.pollNow();
   }
   FP.startAutoApply = async (pick) => {
-    if (!FP.hasExtension()) return toast("The FresherPilot extension isn't active on this page. Reload it in chrome://extensions, then refresh.", { kind: "warn", ms: 8000 });
+    if (!FP.hasExtension()) return toast("The JobKite extension isn't active on this page. Reload it in chrome://extensions, then refresh.", { kind: "warn", ms: 8000 });
     if (!pick?.length) return toast("Pick at least one job.", { kind: "warn" });
     const ok = await FP.confirm({ title: `Apply to ${pick.length} job${pick.length === 1 ? "" : "s"}?`, text: "They're applied to one by one in background tabs, using your logins. Jobs that need you wait on the Now page while the run goes on.", ok: "Start applying" }); if (!ok) return;
     let kill = toast("Preparing: checking each job is still open… (a few seconds)", { ms: 0 });
@@ -58,8 +58,8 @@
     const box = $("#extWarn", root); if (!box) return;
     try {
       const want = (await api("/api/extension/version", { quiet: true })).version, have = document.documentElement.dataset.jobfinderExtension || "";
-      if (!have) { box.hidden = false; box.innerHTML = `<div class="notice warn">${I("alert")}<div><b>The FresherPilot extension isn't active on this page.</b> Open <code>chrome://extensions</code>, make sure it's on, then refresh this page. Applying needs it.</div></div>`; }
-      else if (want && have !== want) { box.hidden = false; box.innerHTML = `<div class="notice warn">${I("alert")}<div class="grow"><b>The extension is out of date:</b> Chrome runs ${esc(have)}, the app has ${esc(want)}. Press reload on FresherPilot in <code>chrome://extensions</code>, then refresh.</div><button class="btn sm" id="extReload">Try reloading it here</button></div>`; $("#extReload", root).onclick = async () => { try { await FP.toExtension({ type: "jf-reload" }, 4000); } catch {} toast("Reloading the extension… refresh in a few seconds", { kind: "good" }); setTimeout(() => location.reload(), 3500); }; }
+      if (!have) { box.hidden = false; box.innerHTML = `<div class="notice warn">${I("alert")}<div><b>The Chrome extension isn't on yet.</b> It fills the forms, so applying needs it. Already installed? Refresh this page.</div><a class="btn sm" href="/setup#hands">Set it up</a></div>`; }
+      else if (want && have !== want) { box.hidden = false; box.innerHTML = `<div class="notice warn">${I("alert")}<div class="grow"><b>The extension is out of date:</b> Chrome runs ${esc(have)}, the app has ${esc(want)}. Press reload on JobKite in <code>chrome://extensions</code>, then refresh.</div><button class="btn sm" id="extReload">Try reloading it here</button></div>`; $("#extReload", root).onclick = async () => { try { await FP.toExtension({ type: "jf-reload" }, 4000); } catch {} toast("Reloading the extension… refresh in a few seconds", { kind: "good" }); setTimeout(() => location.reload(), 3500); }; }
       else box.hidden = true;
     } catch {}
   }
@@ -86,7 +86,7 @@
       : s.waiting_for_browser ? ["wait", "Waking the browser extension…", "Chrome picks the run up within about 30 seconds."]
       : s.paused ? ["wait", "Paused", "It stops after the job in progress. Press Resume to carry on."]
       : working ? ["work", cur?.title ? `Applying: ${cur.title}` : "Applying…", `${cur?.company ? esc(cur.company) + " · " : ""}${browserOn ? "in your browser" : "in its own Chrome window"}${s.current_at && browserOn ? " · " + mmss(s.current_at) : ""}`]
-      : lv.on && (s.ext_poll_s === null || s.ext_poll_s === undefined || s.ext_poll_s > 90) ? ["wait", "Waiting for Chrome", "Live apply is on but the extension isn't answering. Open Chrome with FresherPilot, or reload the extension in chrome://extensions."]
+      : lv.on && (s.ext_poll_s === null || s.ext_poll_s === undefined || s.ext_poll_s > 90) ? ["wait", "Waiting for Chrome", "Live apply is on but the extension isn't answering. Open Chrome with JobKite, or reload the extension in chrome://extensions."]
       : ["ok", lv.on ? "Watching for new approved jobs" : "Idle", run.length ? `Last run: ${cnt("applied")} applied, ${cnt("skipped")} skipped, ${cnt("failed")} failed.` : lv.on ? "The moment one arrives it is applied to. You don't need to do anything." : "Live apply is off. Turn it on, or start a batch below."];
     const doneN = (s.applied || 0) + (s.skipped || 0) + (s.failed || 0) + parked.length, pct = s.total ? Math.min(100, Math.round((100 * doneN) / s.total)) : 0;
     const dotc = { ok: "ok", work: "busy", wait: "warn", bad: "bad" }[state[0]];
@@ -121,7 +121,7 @@
   const picked = () => shownJobs().filter((x) => !off.has(x.uid));
   function renderChooser(rebuild) {
     const saved = store.get("aa.plats", null);
-    if (rebuild || !$("#platforms", root).dataset.built) { $("#platforms", root).innerHTML = P.platforms.length ? P.platforms.map((p) => { const on = saved ? saved.includes(p.source) : p.source !== "Internshala"; return `<label class="plat ${on ? "on" : ""}"><input type="checkbox" value="${esc(p.source)}" ${on ? "checked" : ""}> ${esc(p.source)} <span class="faint">${n(p.total ?? 0)}</span></label>`; }).join("") : '<span class="faint">No approved jobs yet.</span>'; $("#platforms", root).dataset.built = "1"; }
+    if (rebuild || !$("#platforms", root).dataset.built) { $("#platforms", root).innerHTML = P.platforms.length ? P.platforms.map((p) => { const on = saved ? saved.includes(p.source) : !["Internshala", "Indeed"].includes(p.source); return `<label class="plat ${on ? "on" : ""}"><input type="checkbox" value="${esc(p.source)}" ${on ? "checked" : ""}> ${esc(p.source)} <span class="faint">${n(p.total ?? 0)}</span></label>`; }).join("") : '<span class="faint">No approved jobs yet.</span>'; $("#platforms", root).dataset.built = "1"; }
     const list = shownJobs(), sel = list.filter((x) => !off.has(x.uid)), easy = sel.filter((x) => x.mode === "easy"), site = sel.filter((x) => x.mode === "site");
     $("#startSummary", root).innerHTML = P.jobs.length ? `<b class="num">${n(list.length)}</b> job${list.length === 1 ? "" : "s"} in this window: <b>${easy.length}</b> Easy Apply, <b>${site.length}</b> on company sites${P.tag?.running ? ` · still checking ${n(P.tag.total - P.tag.done)} LinkedIn jobs` : P.untagged ? ` · ${P.untagged} not checked yet` : ""}` : "Loading jobs…";
     $("#easyBtn", root).innerHTML = easy.length ? `${I("bolt")} Apply to ${easy.length} Easy Apply job${easy.length === 1 ? "" : "s"}` : `${I("bolt")} No Easy Apply jobs here`; $("#easyBtn", root).disabled = !easy.length;

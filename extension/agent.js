@@ -15,7 +15,12 @@
     return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0" && !e.disabled;
   };
   const clean = (t) => String(t || "").replace(/\s+/g, " ").trim();
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Chrome slows a hidden tab's timers to one per second (later one per minute): a 5 s fill took over 2 minutes while you used another window
+  // (PTC, Dec 22). The extension's background is not slowed, so a hidden tab waits there; its own timer stays as the fallback.
+  const sleep = (ms) => new Promise((r) => {
+    setTimeout(r, ms);
+    if (document.hidden) { try { chrome.runtime.sendMessage({ type: "jf-sleep", ms }, () => { void chrome.runtime.lastError; r(); }); } catch { /* reloaded: the timer above */ } }
+  });
 
   // ---------------------------------------------------------------- readiness
 
@@ -94,7 +99,11 @@
     // must not be taken for the dialog, or the footer's Next / Submit buttons count as outside it.
     // (an empty wrapper, e.g. Wellfound's, is skipped: the form lives in a sibling modal found below)
     // (opacity is ignored: in a background tab the fade-in never finishes and LinkedIn's dialog stays at opacity 0)
-    const boxed = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && r.bottom > 0 && r.top < innerHeight * 1.6; };
+    const boxed = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && r.bottom > 0 && r.top < (innerHeight || 900) * 1.6; };
+    // a dialog the browser itself holds open as a modal is THE dialog, whatever its size or place right now (window minimised, opening animation).
+    // LinkedIn, Dec 22: the open Easy Apply form was not seen as one and Easy Apply was pressed 19 times.
+    const modal = [...document.querySelectorAll("dialog[open]")].filter((e) => e.matches(":modal") && clean(e.innerText || e.textContent).length > 0);
+    if (modal.length) return modal[modal.length - 1];
     const real = [...document.querySelectorAll("dialog[open],[role=dialog],[aria-modal=true],[data-testid=dialog]")].filter((e) => boxed(e) && clean(e.innerText).length > 0);
     if (real.length) return real[real.length - 1];
     const dialogs = [...document.querySelectorAll(".artdeco-modal,[class*=modal],[class*=Drawer]")].filter(visible);
@@ -260,7 +269,7 @@
         button:focus-visible{outline:2px solid #6ea0ff;outline-offset:2px}
       </style>
       <div class="box" role="status" aria-live="polite">
-        <div class="hd"><span class="dot"></span><span class="name">${min ? esc(String(text || "FresherPilot").slice(0, 38)) : waiting ? "FresherPilot needs you" : "FresherPilot is applying"}</span><span class="sp"></span>
+        <div class="hd"><span class="dot"></span><span class="name">${min ? esc(String(text || "JobKite").slice(0, 38)) : waiting ? "JobKite needs you" : "JobKite is applying"}</span><span class="sp"></span>
           <button class="min" data-a="min" aria-label="${min ? "Expand" : "Minimize"}">${min ? "+" : "-"}</button></div>
         <div class="bd"><div class="msg">${esc(text)}</div>
           <div class="row">${waiting ? '<button class="a go" data-a="continue">Continue</button><button class="a" data-a="skip">Skip job</button>' : ""}<button class="a stop" data-a="stop">Stop</button></div></div>

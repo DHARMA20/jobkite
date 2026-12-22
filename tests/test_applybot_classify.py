@@ -19,11 +19,20 @@ CASES = [
     ("Real create-account page stays create_account", snap("Create an Account Email Password Confirm password", ["Create Account"], fields=[{"kind": "email", "label": "Email", "name": "", "placeholder": "", "autocomplete": "", "maxlength": 0, "required": True, "disabled": False, "hidden": False}, {"kind": "password", "label": "Password", "name": "", "placeholder": "", "autocomplete": "", "maxlength": 0, "required": True, "disabled": False, "hidden": False}, {"kind": "password", "label": "Confirm password", "name": "", "placeholder": "", "autocomplete": "", "maxlength": 0, "required": True, "disabled": False, "hidden": False}], headings=["Create an Account"], title="Career Opportunities: Create an Account"), "create_account"),
     ("Micron application form must not read as already applied (2026-11-18)", snap("Application Form Email First name Last name Phone Country City Have you applied on any previous occasions for employment in any capacity with Micron? Are you at least 18 years old?", ["Cancel", "Read more"], fields=[{"kind": "text", "label": l, "name": "", "placeholder": "", "autocomplete": "", "maxlength": 0, "required": True, "disabled": False, "hidden": False} for l in ("Email", "First name", "Last name", "Phone", "City", "Country of Residence", "Expected CTC")], title="Submit application for Engineer, Data Science"), "form"),
 ]
-bad = 0
-for name, s, want in CASES:
-    got = classify(s)
-    if got != want:
-        bad += 1
-        print("FAIL", name, got, "!=", want)
-print(f"{len(CASES) - bad}/{len(CASES)} classifier fixtures ok")
-sys.exit(1 if bad else 0)
+def run_checks() -> int:
+    bad = 0
+    for name, s, want in CASES:
+        got = classify(s)
+        if got != want:
+            bad += 1
+            print("FAIL", name, got, "!=", want)
+    print(f"{len(CASES) - bad}/{len(CASES)} classifier fixtures ok")
+    return 1 if bad else 0
+
+
+def test_applybot_classify() -> None:
+    assert run_checks() == 0
+
+
+if __name__ == "__main__":
+    sys.exit(run_checks())

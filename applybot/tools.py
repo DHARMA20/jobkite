@@ -30,6 +30,10 @@ NEVER = re.compile(r"\b(sign ?out|log ?out|withdraw|delete (my |this |the )?(app
                    r"(sign in|log in|continue|apply) with (google|linkedin|facebook|apple|microsoft|indeed|github|seek)|"
                    r"view (a )?short ad|site-?wide access)\b", re.I)
 SOCIAL_ONLY = re.compile(r"^\W*(google|linkedin|facebook|apple|microsoft|github|indeed|x|twitter)\W*$", re.I)
+# "Sign in using LinkedIn", "Sign up with Google", "Continue with Facebook" (Microsoft careers, Dec 10: the AI pressed LinkedIn and the
+# run then waited 20 min on linkedin.com's login). Google sign-in on Workday stays with its own fixed handler (google_login.py), not the AI.
+SOCIAL_VIA = re.compile(r"(?:\b(?:sign|log)\s*(?:in|up|on)|\bcontinue|\bconnect|\bapply|\bregister)\s+(?:with|using|via|through)\s+"
+                        r"(?:your\s+)?(?:google|linkedin|facebook|apple|microsoft|github|indeed|twitter)\b", re.I)
 
 
 def _loc(page, ref: str):
@@ -60,7 +64,15 @@ def _read_value(page, ref: str, inf: dict) -> str:
         if inf.get("tag") in ("input", "textarea"):
             if inf.get("type") in ("checkbox", "radio"):
                 return "checked" if loc.is_checked(timeout=1500) else "not checked"
-            return loc.input_value(timeout=1500) or ""
+            got = loc.input_value(timeout=1500) or ""
+            if not got and inf.get("tag") == "input":
+                # react-select (every Greenhouse form): the input stays EMPTY after a pick, the choice is drawn beside it. Read as "nothing chosen", a
+                # correct pick was undone by the next search, up to 50 s per field (Databricks, Dec 22)
+                got = loc.evaluate("""e => { for (let x = e.parentElement, i = 0; x && i < 5; x = x.parentElement, i++) {
+                    if (x.querySelectorAll('input:not([type=hidden]):not([aria-hidden=true]),select,textarea').length > 1) return '';
+                    const v = [...x.querySelectorAll('[class*="single-value" i],[class*="singleValue" i]')].find(d => (d.innerText || '').trim());
+                    if (v) return v.innerText.replace(/\\s+/g, ' ').trim(); } return ''; }""", timeout=1500) or ""
+            return got
         chips = act.selected_items(loc)
         if chips:
             return "; ".join(chips)
@@ -122,8 +134,25 @@ def _options_offered(page, loc) -> list[str]:
     return rows
 
 
+def _has_open_popup(page, exclude_loc=None) -> bool:
+    """True only when a genuine dropdown popup is open (never a native <select multiple> or static inline listbox)."""
+    js = """ex => {
+        if ([...document.querySelectorAll('[aria-expanded="true"][role="combobox"],[aria-expanded="true"][aria-haspopup]')].some(x => x !== ex)) return true;
+        const pop = document.querySelector('[data-automation-id="activeListContainer"], .select2-container--open, .select2-dropdown');
+        if (pop) { const r = pop.getBoundingClientRect(); if (r.width > 0 && r.height > 0) return true; }
+        return false;
+    }"""
+    try:
+        if exclude_loc is not None:
+            return bool(exclude_loc.evaluate(js, timeout=800))
+        sc = act.scope(page)
+        return bool(page.evaluate(js, None) or (sc is not page and sc.evaluate(js, None)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 # ------------------------------------------------------------------------------------------------ the tools
-FILL_SECONDS = 75   # ONE clock per field, shared by every picker below (Dec 5 DataArt: one Location fill ran 327 s through the stages)
+FILL_SECONDS = 30   # was 50 (Dec 22: lists that had no answer took 40-108 s each). ONE clock per field, shared by every picker below (fast feedback while giving Workday searches enough room)
 _fill_end = 0.0
 
 
@@ -149,7 +178,7 @@ def fill(run, ref: str, value: str, required: bool = False, label: str = "") -> 
     if inf.get("disabled"):
         return {"ok": False, "detail": f"[{ref}] is disabled"}
     value = str(value)
-    act.start_budget(35)
+    act.start_budget(30)
     tag, typ, role, popup = inf.get("tag"), inf.get("type"), inf.get("role"), inf.get("popup")
     try:
         if typ == "file":
@@ -158,6 +187,16 @@ def fill(run, ref: str, value: str, required: bool = False, label: str = "") -> 
             return check(run, ref, value)
         if not value.strip():   # Dec 5 DataArt: fill '' on an unnamed list ran 310 s through every picker; there is nothing to choose
             return {"ok": False, "detail": f"no value given for [{ref}]: say what to put there (to open a list, click it)"}
+        is_list = (role in ("combobox", "listbox") or popup in ("listbox", "true", "menu", "grid", "tree") or inf.get("auto") in ("list", "both")
+                   or inf.get("list") or act._wd_multi(loc) or inf.get("wd") in ("searchBox",))
+        if tag == "button" and not is_list and _PICKER_BTN.match(str(inf.get("text") or "")):
+            # a plain button that says "Choose" / "Select..." and opens a popup with a search box (country phone codes): it carries no list role, so
+            # every fill was refused and the model went round for 30-50 s (form lab custom_lists, Dec 22). Open it and pick like any other list.
+            r = tree_pick(page, loc, ref, inf, value)
+            if r:
+                return r
+        if tag == "button" and not is_list:
+            return {"ok": False, "detail": f"[{ref}] is a button ({(inf.get('text') or '')[:30]!r}), not a text box or dropdown: use click to press a button, or fill an actual field ref"}
         if tag == "select" and loc.evaluate("e => e.multiple", timeout=1500):
             # a native MULTI-select: every value ADDS to the selection ("Pune; Mumbai" or one per fill). Form lab: each fill replaced the last.
             opts = loc.evaluate("e => Array.from(e.options).map(o => (o.textContent || '').trim())", timeout=1500) or []
@@ -189,10 +228,19 @@ def fill(run, ref: str, value: str, required: bool = False, label: str = "") -> 
                 return {"ok": True, "detail": f"chose {got[:60]!r}"}
             opts = loc.evaluate("e => Array.from(e.options).map(o => (o.textContent || '').trim()).filter(Boolean).slice(0, 60)", timeout=1500) or []
             return {"ok": False, "detail": f"no option means {value[:50]!r}; the list offers: {opts}"}
-        is_list = (role in ("combobox", "listbox") or popup in ("listbox", "true", "menu", "grid", "tree") or inf.get("auto") in ("list", "both")
-                   or inf.get("list") or act._wd_multi(loc) or inf.get("wd") in ("searchBox",))
         free_text = (tag == "input" and inf.get("type") in ("", "text", "search") and not act._wd_multi(loc)
                      and (inf.get("auto") in ("list", "both") or role == "combobox"))
+        if is_list:
+            try:
+                is_self_open = bool(loc.evaluate("e => e.getAttribute('aria-expanded') === 'true'", timeout=800))
+            except Exception:  # noqa: BLE001
+                is_self_open = False
+            if not is_self_open and _has_open_popup(page, loc):
+                try:
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(150)
+                except Exception:  # noqa: BLE001
+                    pass
         if free_text and not _strict_list_question(loc, value):
             # A suggestion box that ACCEPTS typing (SmartRecruiters job title / company / city / dates, Lever location...): Dec 5 Bosch dry run,
             # every such field was treated as a pick-only list and failed after ~20 s. Type the value; take a suggestion only when one IS the value.
@@ -215,10 +263,18 @@ def fill(run, ref: str, value: str, required: bool = False, label: str = "") -> 
         tp_first = None
         if is_list and tag != "button" and not act._wd_multi(loc):
             tp_first = tree_pick(page, loc, ref, inf, value)
-            if tp_first and tp_first.get("ok"):
+            if tp_first and (tp_first.get("ok") or tp_first.get("shut")):   # shut = the row was there and the click did not take
                 return tp_first
+            if required and not _late() and re.search(r"school|university|college|institut|discipline|field of study|area of study|\bmajor\b", f"{label} {act._wd_question(loc) or ''}", re.I):
+                # a REQUIRED school list that does not know his college: its own "Other" row now, not after 50 s of other searches (Greenhouse
+                # lists offer "0 - Other"; Databricks, Dec 22). Only for schools: other questions keep the strict path below.
+                r = _pick_other(page, loc, ref, inf)
+                if r:
+                    return r
         if is_list and _late():
             return _timeout_result(value)
+        if tp_first and tp_first.get("complete") and not _strict_school(label, act._wd_question(loc)):
+            return tp_first   # the WHOLE list was read and no row means it: more searches cannot find one. The model sees the exact rows next turn
         if is_list:
             act.LAST_COMBO, act.LAST_FALLBACK, act.PICKED_FALLBACK = "", "", False   # never report the PREVIOUS field's outcome
             question = act._wd_question(loc) or ""
@@ -297,7 +353,7 @@ def fill(run, ref: str, value: str, required: bool = False, label: str = "") -> 
                 # the box SHOWS the value but the page still calls it empty (Dec 5 Ensemble, Workday "Total Years of Experience" = 0): the page's
                 # own code never heard it. Type it like a person (keys + Tab), then look again.
                 try:
-                    loc.click(timeout=3000)
+                    act.mouse(page, loc, timeout=3000)
                     page.keyboard.press("Control+A")
                     page.keyboard.press("Delete")
                     loc.press_sequentially(value, delay=60, timeout=8000)
@@ -436,14 +492,14 @@ def _own_rows(loc, opts: list) -> list:
 
 
 def _close_list(page, loc=None) -> None:
-    """Close an open suggestion list. Escape ONLY while a list is open: with nothing open, Escape goes to the page and closes the application
-    dialog itself (Dec 5 DataArt: the form vanished after a failed Location pick; Nov 12 LinkedIn the same)."""
+    """Close an open suggestion list. Escape ONLY while a real popup list is open: with nothing open (or only a static <select multiple>),
+    Escape goes to the page and closes the application dialog itself (Dec 5 DataArt / Nov 12 LinkedIn)."""
     try:
         open_ = bool(loc is not None and loc.evaluate("e => e.getAttribute('aria-expanded') === 'true'", timeout=1000))
     except Exception:  # noqa: BLE001
         open_ = False
     if not open_:
-        open_ = bool(_tree_options(page))
+        open_ = _has_open_popup(page)
     if open_:
         try:
             page.keyboard.press("Escape")
@@ -640,7 +696,7 @@ def _click_row(page, ref: str, row: str) -> bool:
             state = "gone"
         if state == "ready":
             try:
-                loc.click(timeout=3000, no_wait_after=True)
+                act.mouse(page, loc, timeout=3000, no_wait_after=True)
                 return True
             except Exception:  # noqa: BLE001
                 return False
@@ -658,6 +714,59 @@ def _click_row(page, ref: str, row: str) -> bool:
 run_hint = ""   # the candidate's country, set by fill() for _search_term
 
 
+_PICKER_BTN = re.compile(r"^\W*(please )?(choose|select|pick|--+)( (one|an? option|option|value|country|code|country code|an? value))?\W*$", re.I)   # never "Choose file"
+_OTHER = re.compile(r"^\W*(\d+\W+)?(other|others|other (school|college|university|institution)|(my )?(school|college|university|institution) (is )?not listed|not listed)\W*$", re.I)
+
+
+def _pick_other(page, loc, ref: str, inf: dict) -> dict | None:
+    """Search the list for its own Other / Not listed row and take it. None when the list has none."""
+    try:
+        act.mouse(page, loc, timeout=3000)
+        if inf.get("tag") == "input":
+            page.keyboard.press("Control+A")
+            loc.press_sequentially("Other", delay=20, timeout=4000)
+        end = time.time() + 5
+        while time.time() < end:
+            page.wait_for_timeout(300)
+            row = next((o for o in _own_rows(loc, _tree_options(page)) if _OTHER.match(o.name or o.value or "")), None)
+            if row is not None:
+                name = row.name or row.value
+                if _click_row(page, row.ref, name):
+                    page.wait_for_timeout(300)
+                    return {"ok": True, "detail": f"the list does not offer this answer: chose its own row {name[:40]!r}"}
+                break
+    except Exception:  # noqa: BLE001
+        pass
+    _close_list(page, loc)
+    return None
+
+
+def _strict_school(label: str, question: str | None) -> bool:
+    return bool(re.search(r"school|university|college|institut|discipline|field of study|area of study|\bmajor\b", f"{label} {question or ''}", re.I))
+
+
+def _keys_row(page, loc, row: str) -> bool:
+    """Choose a row that is on show with the keyboard (ArrowDown to it, Enter): for lists whose rows do not take the mouse."""
+    from . import choose
+    js = """e => { const r = e.getRootNode(), id = e.getAttribute('aria-activedescendant'); const a = id && (r.getElementById ? r.getElementById(id) : document.getElementById(id));
+      return a ? (a.innerText || a.getAttribute('aria-label') || '').trim() : ''; }"""
+    first = ""
+    try:
+        for i in range(15):
+            page.keyboard.press("ArrowDown")
+            page.wait_for_timeout(60)
+            t = loc.evaluate(js, timeout=800)
+            if not t or (i and t == first):
+                return False   # this list does not say which row is active, or it went round
+            first = first or t
+            if choose.norm(t) == choose.norm(row):
+                page.keyboard.press("Enter")
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def tree_pick(page, loc, ref: str, inf: dict, value: str) -> dict | None:
     """Choose in ANY list through the accessibility tree: open it (typing the value into a search box), read the rows the tree shows, click the
     one that means the value, read the field back. Tries the full value, then its first word. None = no row means it (rows reported)."""
@@ -665,7 +774,7 @@ def tree_pick(page, loc, ref: str, inf: dict, value: str) -> dict | None:
     typed_box = inf.get("tag") == "input" or inf.get("ce")
     from . import choose
     import time as _t
-    t_end = min(_t.time() + 40, _fill_end or _t.time() + 40)   # one list, one clock: every query below shares it (Dec 5 DataArt: 310 s in here)
+    t_end = min(_t.time() + 16, _fill_end or _t.time() + 16)   # one list, one clock: every query below shares it (Dec 5 DataArt: 310 s in here)
     try:
         forms = [f for f in choose.forms_for(value) if f and f != value][:3]
     except Exception:  # noqa: BLE001
@@ -675,6 +784,8 @@ def tree_pick(page, loc, ref: str, inf: dict, value: str) -> dict | None:
     queries = ([""] if typed_box else []) + [value] + ([value.split(",")[0].split("(")[0].strip()] if typed_box else []) \
         + ([f.split(",")[0] for f in forms] if typed_box else []) + ([value.split()[0]] if typed_box and " " in value else [])
     done = set()
+    whole: list[str] = []   # every row of the list, read before anything was typed
+    refused = ""
     for q in queries:
         if q in done or (not q and not typed_box):
             continue
@@ -684,7 +795,7 @@ def tree_pick(page, loc, ref: str, inf: dict, value: str) -> dict | None:
         try:
             act._scroll(loc)
             if typed_box:
-                loc.click(timeout=3000)
+                act.mouse(page, loc, timeout=3000)
                 page.keyboard.press("Control+A")
                 if q:
                     loc.press_sequentially(q, delay=15, timeout=8000)
@@ -703,7 +814,7 @@ def tree_pick(page, loc, ref: str, inf: dict, value: str) -> dict | None:
                 if box is not None:
                     try:
                         sb = page.locator(f"aria-ref={box.ref}")
-                        sb.click(timeout=2000)
+                        act.mouse(page, sb, timeout=2000)
                         sb.press_sequentially(_search_term(value, run_hint), delay=20, timeout=6000)
                         page.wait_for_timeout(600)
                     except Exception:  # noqa: BLE001
@@ -731,12 +842,21 @@ def tree_pick(page, loc, ref: str, inf: dict, value: str) -> dict | None:
                     opts, row = found
                     seen = [row]
             if not row:
+                own_box = not typed_box and "box" in locals() and box is not None   # opened with its own search box: these rows are search results
+                if not own_box and (not q or not typed_box) and 2 <= len(names) <= 60:
+                    whole = names
+                    if not typed_box:
+                        break
+                elif whole and set(names) <= set(whole):   # typing only filters the list we have already read
+                    break
                 continue
             o = next(o for o in opts if (o.name or o.value) == row)
             if not _click_row(page, o.ref, row):
                 if os.environ.get("APPLYBOT_DEBUG_PICK"):
                     print(f"[pick] click on {row!r} refused", flush=True)
-                continue
+                if not (typed_box and _keys_row(page, loc, row)):
+                    refused = row
+                    continue
             page.wait_for_timeout(400)
             got = _read_value(page, ref, inf)
             if not got or re.match(r"^(select|choose|please)", got, re.I):
@@ -757,6 +877,10 @@ def tree_pick(page, loc, ref: str, inf: dict, value: str) -> dict | None:
                 print(f"[pick] q={q!r} error: {str(exc)[:200]}", flush=True)
             continue
     _close_list(page, loc)
+    if refused:
+        return {"ok": False, "shut": True, "detail": f"the list offers {refused[:60]!r} but its row did not take the click: click [{ref}] to open the list, then click that option's ref"}
+    if whole:
+        return {"ok": False, "complete": True, "detail": f"no row means {value[:50]!r}; ALL rows of this list: {whole[:60]} (fill again with one of these exact texts if one is true)"}
     if seen:
         return {"ok": False, "detail": f"no row means {value[:50]!r}; rows offered: {seen[:30]} (fill again with one of these exact texts if one is right)"}
     return None
@@ -780,7 +904,7 @@ def _type_with_suggestions(page, loc, ref: str, inf: dict, value: str) -> dict |
             if _late():
                 break
             act._scroll(loc)
-            loc.click(timeout=3000)
+            act.mouse(page, loc, timeout=3000)
             page.keyboard.press("Control+A")
             loc.press_sequentially(q, delay=12, timeout=10000)
             rows: list = []
@@ -818,7 +942,7 @@ def _type_with_suggestions(page, loc, ref: str, inf: dict, value: str) -> dict |
                     + (f"; rows offered: {offered[:25]} (fill again with one of these exact texts if one is right)" if offered else
                        "; it suggested nothing for the value or its short forms (try one word, e.g. the city)")}
         if choose.norm(_read_value(page, ref, inf)) != choose.norm(value):   # a shorter form is in the box: put the full value back
-            loc.click(timeout=3000)
+            act.mouse(page, loc, timeout=3000)
             page.keyboard.press("Control+A")
             loc.press_sequentially(value, delay=12, timeout=10000)
         _close_list(page, loc)
@@ -893,10 +1017,12 @@ def check(run, ref: str, value: str) -> dict:
 def gate(run, name: str, inf: dict, empty_required: list[str]) -> dict | None:
     """The only refusals. Returns None when the click may go ahead, {"ok": False, ...} when refused, {"final": ...} when the run ends here."""
     text = (name or inf.get("text") or "").strip()
-    if NEVER.search(text) or SOCIAL_ONLY.match(text):
+    if NEVER.search(text) or SOCIAL_ONLY.match(text) or SOCIAL_VIA.search(text):
         return {"ok": False, "detail": f"'{text[:40]}' is never pressed (sign-in with other accounts, sign-out, withdraw, drafts are handled by the system or not allowed)"}
-    from .plan import INFO_LINK
-    if inf.get("tag") == "a" and re.search(INFO_LINK, text, re.I) and not re.search(r"apply|next|continue|submit", text, re.I):
+    from .plan import INFO_LINK, error_demands_doc
+    snap = getattr(run, "_cur_page_snap", None) or {}
+    if inf.get("tag") == "a" and re.search(INFO_LINK, text, re.I) and not re.search(r"apply|next|continue|submit", text, re.I) \
+            and not error_demands_doc(snap.get("errors"), text):
         return {"ok": False, "detail": f"'{text[:40]}' is an information link (opens a document), not part of applying"}
     if SUBMIT_ONLY.match(text) or (FINAL_RX.match(text) and getattr(run, "seen_job", False) and _in_form_page(run)):
         if empty_required:
@@ -936,6 +1062,23 @@ def _in_form_page(run) -> bool:
     return len([f for f in snap.get("fields", []) if f.get("kind") not in ("checkbox",)]) >= 2
 
 
+_ALERT_JS = r"""e => { const A = /(job|e-?mail) alerts?\b|get notified|notify me|similar jobs|newsletter|join our talent (community|network)/i, B = /resume|\bcv\b|cover letter|first name|last name|application/i;
+  for (let x = e.parentElement, i = 0; x && x !== document.body && i < 9; x = x.parentElement, i++) {
+    const t = (x.innerText || '').replace(/\s+/g, ' ').trim(); if (t.length > 1200) return false;
+    if (B.test(t)) return false;
+    if (A.test(t) && x.querySelector('input,textarea,select') && x.querySelector('button,input[type=submit],[role=button]')) return true; }
+  return false; }"""
+
+
+def in_alert_box(page, ref: str) -> bool:
+    """Is this control part of a small 'get job alerts' sign-up box on a job page (OpenText, Dec 22: its e-mail and consent boxes were filled in
+    place of pressing "I'm interested")? A box that also asks for a resume or a name is a form of its own and is not judged here."""
+    try:
+        return bool(_loc(page, ref).evaluate(_ALERT_JS, timeout=1200))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def click(run, ref: str, name: str, empty_required: list[str]) -> dict:
     page = run.page
     loc = _loc(page, ref)
@@ -951,6 +1094,13 @@ def click(run, ref: str, name: str, empty_required: list[str]) -> dict:
         # Dec 5 DataArt: with the application dialog open the model pressed "Apply for the job" BEHIND it; the fallback DOM click went through,
         # the dialog closed and every answer was typed again (3x). The page behind a form dialog is not part of this step.
         return {"ok": False, "detail": f"'{name[:40]}' is behind the open application dialog: use the dialog's own fields and buttons"}
+    from . import proof
+    final = bool(SUBMIT_ONLY.match((name or "").strip()) or (FINAL_RX.match((name or "").strip()) and _in_form_page(run)))
+    before = ""
+    if final:
+        if proof.sent_before(run, page, name):
+            return {"final": ("needs_you", f"{proof.UNPROVEN}: not sending the same form a second time")}
+        before = proof.read(page)
     key = f"{page.url.split('?')[0][:80]}|{_norm(name)}"
     run.clicks[key] = run.clicks.get(key, 0) + 1
     url0 = page.url
@@ -984,6 +1134,13 @@ def click(run, ref: str, name: str, empty_required: list[str]) -> dict:
         return {"ok": True, "detail": f"clicked; it opened a file chooser and the {'cover letter' if 'cover' in chooser[0].lower() else 'resume'} was attached"}
     run.log(f"click '{name[:60]}'")
     run._act = f"click {name.strip().lower()[:60]}"
+    if final:
+        run._final_pressed = time.time()
+        proof.note_submit(run, page, name)
+        hit = proof.wait_for(run, before)
+        if hit:
+            run.log(f"submitted: '{hit[:110]}'")
+            return {"final": ("applied", f"Submitted (the page confirms it): {hit[:120]}")}
     try:
         page.wait_for_timeout(700)
     except Exception:  # noqa: BLE001
@@ -1064,7 +1221,11 @@ def key(run, ref: str, value: str) -> dict:
         m = re.match(r"^(.*?)\s*[x×*]\s*(\d{1,2})$", raw)
         name, times = (m.group(1), min(int(m.group(2)), 15)) if m else (raw, 1)
         k = _KEY_NAMES.get(re.sub(r"[\s_+-]", "", name.lower()), name)
-        if k == "Escape" and not _tree_options(page):
+        if re.match(r"^(control|ctrl|meta|alt)\+(?!a$|c$|v$|z$|end$|home$|arrow)", k, re.I) or not re.match(
+                r"^((Control|Shift|Alt|Meta|Ctrl)\+)*(Enter|Escape|Tab|Arrow(Up|Down|Left|Right)|Backspace|Delete|Home|End|Page(Up|Down)|F\d{1,2}|.)$", k, re.I):
+            # Dec 10: "cloudflare.com" and Control+T were sent as keys (a new tab, or an error and a wasted turn)
+            return {"ok": False, "detail": f"{raw[:30]!r} is not a key for a form. Use a key name (Enter, Tab, ArrowDown, Escape...) or 'type:text'"}
+        if k == "Escape" and not _has_open_popup(page):
             try:
                 if page.evaluate(_FORM_DIALOG_OPEN_JS):
                     return {"ok": False, "detail": "Escape refused: an application dialog is open and no list is; Escape would close the whole form"}

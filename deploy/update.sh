@@ -3,5 +3,5 @@
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 "$APP_DIR/.venv/bin/pip" install -q -r "$APP_DIR/requirements.txt"
-sudo systemctl restart fresherpilot
-echo "Restarted. Logs: journalctl -u fresherpilot -f"
+sudo systemctl restart jobkite
+echo "Restarted. Logs: journalctl -u jobkite -f"

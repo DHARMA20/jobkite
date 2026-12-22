@@ -1,5 +1,5 @@
-// Mirror of fresherpilot/jobs/jd.py (same weights file): which part of a long post the first AI check reads, and what is left for the second.
-import W from "../../fresherpilot/jobs/jd_weights.json";
+// Mirror of jobkite/jobs/jd.py (same weights file): which part of a long post the first AI check reads, and what is left for the second.
+import W from "../../jobkite/jobs/jd_weights.json";
 
 const HEAD = 350, TAIL = 350, SEG_MAX = 320;
 const EMAIL = /[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}/gi;

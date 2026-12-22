@@ -27,7 +27,7 @@ RULES = [
 
 
 def main() -> None:
-    from fresherpilot.core import users
+    from jobkite.core import users
 
     users.set_current(users.session_user(users.local_token()))
     steps = [json.loads(x) for x in users.path("autoapply_steps.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]

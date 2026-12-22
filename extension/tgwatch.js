@@ -1,10 +1,11 @@
-// Watches the owner's open Telegram Web tab for new posts in the private "Freshershunt Pro" channel and sends them
-// to the FresherPilot app (POST /api/pro/ingest), which turns them into jobs, AI-checks them and alerts at once.
-// Reads only the channel named below, only while its chat is open in the tab; nothing is sent anywhere else.
+// Watches your open Telegram Web tab for new posts in the ONE private channel named in Settings (none by default) and sends them
+// to the JobKite app (POST /api/pro/ingest), which turns them into jobs, AI-checks them and alerts at once.
+// Reads only that channel, only while its chat is open in the tab; nothing is sent anywhere else.
 (() => {
   if (window.__jfTgWatch) return;
   window.__jfTgWatch = true;
-  const CHANNEL = /freshershunt pro/i;
+  let channel = "";   // from the app; asked again every minute
+  const ask = async () => { const r = await chrome.runtime.sendMessage({ type: "jf-tgconf" }).catch(() => null); if (r) channel = String(r.channel || "").toLowerCase(); };
   const KEY = "tgpro_last_id";
   const BACKFILL = 12;  // first time: also take the last N messages (today's digests)
   let sending = false;
@@ -13,7 +14,7 @@
   const num = (el) => Number((el.id || "").replace("message-", "")) || 0;
 
   async function scan() {
-    if (sending || !CHANNEL.test(header())) return;
+    if (sending || !channel || !header().toLowerCase().includes(channel)) return;
     const els = [...document.querySelectorAll('.Message[id^="message-"]')];
     if (!els.length) return;
     let { [KEY]: last } = await chrome.storage.local.get(KEY);
@@ -41,6 +42,8 @@
     }
   }
 
+  ask();
+  setInterval(ask, 60000);
   setInterval(scan, 1500);
   new MutationObserver(() => scan()).observe(document.body, { childList: true, subtree: true });
 })();

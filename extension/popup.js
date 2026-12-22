@@ -11,7 +11,7 @@ async function checkServer() {
   $("serverUrl").value = server;
   const res = await send({ type: "jf-status" });
   if (!res.ok) {
-    const msg = /sign in/i.test(res.error || "") ? esc(res.error) : `Can't reach the FresherPilot app at ${esc(server)}. Start it with <b>python main.py</b>.`;
+    const msg = /sign in/i.test(res.error || "") ? esc(res.error) : `Can't reach the JobKite app at ${esc(server)}. Start it with <b>python main.py</b>.`;
     $("server").hidden = false; $("server").innerHTML = `<span class="err">${msg}</span>`;
     conn(false, "Not connected"); $("fill").disabled = true; $("live").hidden = true; return;
   }
@@ -26,10 +26,10 @@ async function refreshLive() {
   liveOn = !!lv.on; resumeMode = !!lv.paused_s;
   let k = "ok", t, s = "";
   if (a.running || site.running) { k = "work"; t = "Applying: " + (cur?.title || "…"); s = [cur?.company, a.total ? `${Math.min(a.index || 0, a.total)} of ${a.total}` : ""].filter(Boolean).join(" · "); }
-  else if (need) { k = "wait"; t = `${need} application${need === 1 ? " needs" : "s need"} you`; s = "Open FresherPilot to see what each one needs."; }
+  else if (need) { k = "wait"; t = `${need} application${need === 1 ? " needs" : "s need"} you`; s = "Open JobKite to see what each one needs."; }
   else if (lv.paused_s) { k = "wait"; t = "Live apply is paused"; s = "You pressed Stop. It resumes by itself, or press the button below."; }
   else if (lv.on) { t = "Watching for new approved jobs"; s = lv.note ? lv.note.charAt(0).toUpperCase() + lv.note.slice(1) : "Each one is applied to as it arrives."; }
-  else { t = "Live apply is off"; s = "New jobs wait for you in FresherPilot."; }
+  else { t = "Live apply is off"; s = "New jobs wait for you in JobKite."; }
   $("live").hidden = false; $("state").className = "state " + k; $("state").firstElementChild.className = "dot " + k; $("stT").textContent = t; $("stS").textContent = s;
   $("liveBtn").textContent = resumeMode ? "Resume live apply" : lv.on ? "Turn live apply off" : "Turn live apply on"; $("liveBtn").className = "small" + (!lv.on || resumeMode ? " primary" : "");
   $("stopBtn").hidden = !(a.running || site.running);

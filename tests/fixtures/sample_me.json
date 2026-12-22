@@ -1,0 +1,466 @@
+{
+ "_about": "An invented person for the tests.",
+ "personal": {
+  "first_name": "Kabir",
+  "middle_name": "",
+  "last_name": "Rao",
+  "full_name": "Kabir Rao",
+  "email": "kabir.rao@example.com",
+  "phone": "9800000011",
+  "phone_country_code": "+91",
+  "city": "Nagpur",
+  "state": "Maharashtra",
+  "country": "India",
+  "pincode": "440001",
+  "address": "12 Lake Road, Nagpur",
+  "date_of_birth": "2003-11-23",
+  "gender": "Male",
+  "nationality": "Indian"
+ },
+ "links": {
+  "linkedin": "https://www.linkedin.com/in/example",
+  "github": "https://github.com/example",
+  "portfolio": "https://example.com",
+  "leetcode": ""
+ },
+ "education": [
+  {
+   "degree": "B.Tech",
+   "field": "Information Technology",
+   "institution": "Government Engineering College, Prayagraj",
+   "end_year": "2025",
+   "cgpa": "7.8",
+   "cgpa_scale": "10",
+   "percentage": "",
+   "start_month": "08",
+   "start_year": "2022",
+   "university": "",
+   "autonomous": false
+  },
+  {
+   "degree": "Class XII",
+   "field": "Science",
+   "institution": "Lakeside Junior College",
+   "end_year": "2021",
+   "cgpa": "",
+   "cgpa_scale": "",
+   "percentage": "81",
+   "start_month": "06",
+   "start_year": "2019"
+  },
+  {
+   "degree": "Class X",
+   "field": "",
+   "institution": "Greenfield International School",
+   "end_year": "2019",
+   "cgpa": "",
+   "cgpa_scale": "",
+   "percentage": "84",
+   "start_month": "06",
+   "start_year": "2018"
+  }
+ ],
+ "experience": [
+  {
+   "employer": "Northwind Systems",
+   "title": "Machine Learning Engineer",
+   "start": "Jan 2026",
+   "end": "Present",
+   "start_month": "01",
+   "start_year": "2026",
+   "end_month": "",
+   "end_year": "",
+   "current": true,
+   "summary": "Models and tools for a demand planning platform.",
+   "id": "e1a",
+   "dates": "01/2026 - Present",
+   "bullets": [
+    "**Automated ticket triage** with an **in-house AI agent** for a demand planning platform.",
+    "**Eliminated manual notebook and Excel tracking** by building a **warehouse dashboard**.",
+    "Automated **ML model rollout** from [[~2 hours per model to ~9 seconds for multiple models]].",
+    "Trained demand models in **PyTorch** and compared them with **MLflow** runs."
+   ]
+  },
+  {
+   "employer": "Northwind Systems",
+   "title": "AI Engineer Intern",
+   "start": "Jul 2025",
+   "end": "Dec 2025",
+   "start_month": "07",
+   "start_year": "2025",
+   "end_month": "12",
+   "end_year": "2025",
+   "current": false,
+   "summary": "Question answering over company reports.",
+   "id": "e1b",
+   "dates": "07/2025 - 12/2025",
+   "bullets": [
+    "Cut structured report time by [[98.5% (61.2s to 90ms)]] with a **semantic intent router**.",
+    "Built a **RAG** service on **FastAPI** and **Qdrant** with hybrid search and reranking.",
+    "Added **LangGraph** agents that answer invoice questions with sources.",
+    "Wrote **Pytest** checks for prompts and answers."
+   ]
+  },
+  {
+   "employer": "Kestrel Labs",
+   "title": "Python Developer Intern",
+   "start": "Jan 2025",
+   "end": "Jun 2025",
+   "start_month": "01",
+   "start_year": "2025",
+   "end_month": "06",
+   "end_year": "2025",
+   "current": false,
+   "summary": "Internal APIs.",
+   "id": "e2a",
+   "dates": "01/2025 - 06/2025",
+   "bullets": [
+    "Built **REST APIs** in **Flask** with **MySQL** for [[3 internal tools]].",
+    "Packed the services in **Docker** and released them on **Azure**.",
+    "Cleaned order data with **Pandas** for the sales team.",
+    "Documented every endpoint for the support team."
+   ]
+  }
+ ],
+ "projects": [
+  {
+   "id": "p1",
+   "name": "BookFinder",
+   "href": "https://example.com/bookfinder",
+   "tech": "Python, Qdrant, FastAPI",
+   "dates": "2025",
+   "bullets": [
+    "Searched [[12,000+ book summaries]] with **hybrid search** and reranking.",
+    "Used **cosine similarity** on **Qdrant** embeddings to rank alike books.",
+    "Served results through a **FastAPI** endpoint."
+   ]
+  },
+  {
+   "id": "p2",
+   "name": "LeafCheck",
+   "href": "https://example.com/leafcheck",
+   "tech": "PyTorch, OpenCV",
+   "dates": "2024",
+   "bullets": [
+    "Classified leaf photos with [[91.4% accuracy on 4,000+ images]].",
+    "Explained each result with a **heat map** over the photo."
+   ]
+  },
+  {
+   "id": "p3",
+   "name": "PocketLedger",
+   "href": "https://example.com/ledger",
+   "tech": "Python, SQL",
+   "dates": "2024",
+   "bullets": [
+    "Built an expense tracker with **SQL** reports.",
+    "Grouped spending with **K-Means**.",
+    "Wrote **Pytest** checks for every report."
+   ]
+  },
+  {
+   "id": "p4",
+   "name": "NoteAgent",
+   "href": "https://example.com/noteagent",
+   "tech": "LangGraph, Claude API",
+   "dates": "2025",
+   "bullets": [
+    "Built an agent that turns notes into tasks with **LangGraph**.",
+    "Added **LLM evals** for wrong or missing tasks.",
+    "Logged every step for review."
+   ]
+  }
+ ],
+ "skills": {
+  "rows": [
+   {
+    "label": "Languages & Core CS",
+    "items": [
+     "Python",
+     "SQL",
+     "MySQL",
+     "Data Structures & Algorithms",
+     "OOP",
+     "Git"
+    ]
+   },
+   {
+    "label": "Generative AI & LLMs",
+    "items": [
+     "LLMs",
+     "RAG",
+     "AI Agents",
+     "Prompt Engineering",
+     "OpenAI API",
+     "Claude API",
+     "Hugging Face",
+     "Fine-tuning"
+    ]
+   },
+   {
+    "label": "LLM Frameworks & Evals",
+    "items": [
+     "LangGraph",
+     "LLM Evals",
+     "Structured Outputs",
+     "Tool Calling",
+     "Langfuse",
+     "MCP"
+    ]
+   },
+   {
+    "label": "Vector Search & Retrieval",
+    "items": [
+     "Qdrant",
+     "Vector Databases",
+     "Embeddings",
+     "Hybrid Search",
+     "Reranking",
+     "Chunking",
+     "BM25"
+    ]
+   },
+   {
+    "label": "Machine Learning",
+    "items": [
+     "PyTorch",
+     "Keras",
+     "Scikit-learn",
+     "Pandas",
+     "NumPy",
+     "Computer Vision",
+     "Deep Learning",
+     "MLflow",
+     "K-Means"
+    ]
+   },
+   {
+    "label": "Backend, Cloud & DevOps",
+    "items": [
+     "FastAPI",
+     "Flask",
+     "REST APIs",
+     "Docker",
+     "Azure",
+     "Linux",
+     "CI/CD",
+     "Pytest",
+     "Asyncio",
+     "Redis",
+     "Grafana"
+    ]
+   }
+  ],
+  "also_know": [
+   "Jira"
+  ],
+  "near": {
+   "LangChain": [
+    "LangGraph"
+   ],
+   "TensorFlow": [
+    "Keras"
+   ],
+   "FAISS": [
+    "Qdrant",
+    "Vector Databases"
+   ],
+   "PostgreSQL": [
+    "SQL",
+    "MySQL"
+   ],
+   "GitHub": [
+    "Git"
+   ],
+   "Semantic Search": [
+    "Embeddings",
+    "Vector Databases"
+   ],
+   "Generative AI": [
+    "LLMs",
+    "RAG"
+   ],
+   "Jupyter Notebook": [
+    "Pandas",
+    "NumPy"
+   ],
+   "Matplotlib": [
+    "Pandas",
+    "NumPy"
+   ],
+   "Object-Oriented Programming": [
+    "OOP"
+   ],
+   "OpenCV": [
+    "Computer Vision"
+   ]
+  },
+  "form_only": [
+   "HTML",
+   "CSS",
+   "JavaScript",
+   "React.js",
+   "TypeScript",
+   "Tailwind CSS",
+   "Bootstrap"
+  ]
+ },
+ "achievements": [
+  {
+   "id": "a1",
+   "text": "**Winner**, City Hackathon 2024, team of four",
+   "link_text": "",
+   "href": ""
+  },
+  {
+   "id": "a2",
+   "text": "Published a paper on leaf disease photos",
+   "link_text": "Paper",
+   "href": "https://example.com/paper"
+  },
+  {
+   "id": "a3",
+   "text": "**Azure Fundamentals** certificate",
+   "link_text": "",
+   "href": ""
+  },
+  {
+   "id": "a4",
+   "text": "Mentor at the college coding club",
+   "link_text": "",
+   "href": ""
+  }
+ ],
+ "job_preferences": {
+  "total_experience_years": "0",
+  "relevant_experience": "12 months of internships",
+  "current_company": "Northwind Systems",
+  "current_ctc_lpa": "5",
+  "expected_ctc_lpa": "8",
+  "notice_period": "30 days",
+  "willing_to_relocate": "Yes",
+  "preferred_locations": "Pune, Mumbai, Bengaluru",
+  "work_mode": "Any",
+  "authorized_to_work_in_india": "Yes",
+  "requires_visa_sponsorship": "No",
+  "graduation_year": "2025",
+  "available_from": "",
+  "shifts": "Yes",
+  "travel": "Yes",
+  "bond": "Yes",
+  "nothing_to_declare": "Yes",
+  "languages": "English, Hindi",
+  "core_skills": "Python, FastAPI, RAG, SQL",
+  "other_skills": "Docker, Azure"
+ },
+ "diversity": {
+  "gender": "Male",
+  "disability": "No",
+  "veteran": "I am not a protected veteran",
+  "hispanic_latino": "No",
+  "race_ethnicity": "Asian",
+  "caste_category": "General"
+ },
+ "custom_answers": {
+  "How did you hear about us?": "LinkedIn"
+ },
+ "resume_file": "resume.pdf",
+ "resume": {
+  "name": "Kabir Rao",
+  "tag": "B.Tech CS, 2025",
+  "contact": [
+   {
+    "text": "kabir.rao@example.com",
+    "href": "mailto:kabir.rao@example.com"
+   },
+   {
+    "text": "+91 98000 00011",
+    "href": "tel:+919800000011"
+   },
+   {
+    "text": "GitHub",
+    "href": "https://github.com/example"
+   }
+  ],
+  "headline_tail": "B.Tech CS 2025",
+  "roles_allowed": [
+   "AI / ML Engineer",
+   "Machine Learning Engineer",
+   "Generative AI Engineer",
+   "AI Engineer",
+   "Software Engineer",
+   "Software Developer",
+   "Python Developer",
+   "Backend Engineer (Python)",
+   "Data Scientist",
+   "Data Analyst",
+   "Full Stack Developer (Python)",
+   "Site Reliability Engineer (ML)"
+  ],
+  "default": {
+   "role": "AI / ML Engineer",
+   "terms": [
+    "LLMs",
+    "RAG",
+    "AI Agents",
+    "Python",
+    "FastAPI"
+   ],
+   "summary": "AI/ML Engineer (B.Tech CS, 2025) building **LLM apps, RAG services, AI agents** and **Python/FastAPI** backends on **Azure**. Searched **12,000+ book summaries** with hybrid search; cut report time from **61.2s to 90ms** with a semantic intent router."
+  },
+  "summary_metrics": [
+   "(B.Tech CS, 2025)",
+   "searched 12,000+ book summaries with hybrid search",
+   "cut report time from 61.2s to 90ms with a semantic intent router"
+  ],
+  "summary_by_family": {
+   "software": "{role} (B.Tech CS, 2025) building tested **Python** services and **REST APIs** with **FastAPI**, **SQL** and **Docker**. Built an expense tracker with reports; cut report time from 61.2s to 90ms with a semantic intent router.",
+   "sre": "{role} (B.Tech CS, 2025) automating **ML model** releases with **Docker**, **Linux** and **CI/CD** on **Azure**, with **Grafana** dashboards. Built a warehouse dashboard; cut report time from 61.2s to 90ms with a semantic intent router.",
+   "data": "{role} (B.Tech CS, 2025) working with **SQL**, **Pandas** and **Scikit-learn** on demand and order data. Trained demand models in **PyTorch**; cut report time from 61.2s to 90ms with a semantic intent router.",
+   "ai": "{role} (B.Tech CS, 2025) building **LLM apps, RAG services, AI agents** and **Python/FastAPI** backends on **Azure**. Added agents that answer invoice questions; cut report time from 61.2s to 90ms with a semantic intent router.",
+   "fullstack": "{role} (B.Tech CS, 2025) building **Python/FastAPI** backends and internal tools with **SQL** and **Docker**. Built a warehouse dashboard; cut report time from 61.2s to 90ms with a semantic intent router."
+  },
+  "education_lines": [
+   {
+    "lead": "B.Tech Information Technology,",
+    "rest": "Government Engineering College, Prayagraj, CGPA 7.8",
+    "year": "2025"
+   },
+   {
+    "lead": "Class XII,",
+    "rest": "Lakeside Junior College, 81%",
+    "year": "2021"
+   }
+  ],
+  "limits": {
+   "summary_lines": 2,
+   "bullet_lines": 1,
+   "skill_row_lines": 1,
+   "headline_lines": 1,
+   "experience_bullets": [
+    2,
+    4
+   ],
+   "projects": [
+    3,
+    4
+   ],
+   "project_bullets": [
+    1,
+    3
+   ],
+   "achievements": [
+    2,
+    4
+   ],
+   "skill_items_per_row": [
+    3,
+    12
+   ],
+   "headline_terms": [
+    4,
+    6
+   ]
+  }
+ }
+}

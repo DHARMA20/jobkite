@@ -1,11 +1,11 @@
 """Where do applications break? `python -m scripts.apply_health` ranks the failure codes in the owner's
-autoapply_log.jsonl (see fresherpilot/apply/failures.py) and shows the lines still falling into "other"."""
+autoapply_log.jsonl (see jobkite/apply/failures.py) and shows the lines still falling into "other"."""
 from __future__ import annotations
 
 import json
 
-from fresherpilot.apply import failures
-from fresherpilot.core import users
+from jobkite.apply import failures
+from jobkite.core import users
 
 
 def main() -> None:

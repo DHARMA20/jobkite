@@ -137,7 +137,7 @@
       const r = await api("/api/outreach/send", { json: { uid, ...body } }); O.previews = {};
       const ok = r.emails.filter((x) => x.ok).length, failed = r.emails.filter((x) => !x.ok); let wa = "";
       if (r.whatsapp.length) {
-        if (!FP.hasExtension()) wa = " WhatsApp needs the FresherPilot extension (reload it, then refresh).";
+        if (!FP.hasExtension()) wa = " WhatsApp needs the JobKite extension (reload it, then refresh).";
         else { const s = await FP.toExtension({ type: "jf-whatsapp-send", items: r.whatsapp, gap: r.whatsapp_gap }).catch((e) => ({ ok: false, error: e.message })); wa = s?.ok === false ? ` WhatsApp: ${s.error}` : ` Sending ${r.whatsapp.length} WhatsApp in the background.`; if (s?.ok !== false) follow(uid, r.whatsapp.length); }
       }
       const errs = [...r.errors, ...failed.map((x) => `${x.to}: ${x.error}`)], job = FP.job(uid);

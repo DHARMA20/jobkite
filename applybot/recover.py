@@ -114,11 +114,15 @@ def _identifier_first(run, host: str, since: float) -> tuple[str, str] | None | 
             else:
                 act.click(run.page, locate(snap, btn["id"]))
             run.settle(2500)
+    snap = snapshot(run.page)
+    if any(f["kind"] == "password" for f in snap["fields"]) and not any(re.search(r"code|otp|verif", f"{f['label']} {f['name']}", re.I) for f in snap["fields"]):
+        # still the same password page: nothing was requested, so no code will come
+        return "needs_you", f"{host}: 'forgot password' did not open a reset page: sign in by hand in the open window"
     brain.ledger_add(host, "reset")
     run.log("account recovery: reset requested, waiting for the one-time code in Gmail")
-    got = mail.wait(host, t1, want="code", minutes=4, brands=[run.job.get("company", "")], loose=True)
+    got = mail.wait(host, t1, want="code", minutes=2, brands=[run.job.get("company", "")], loose=True)
     if not got:
-        return "needs_you", f"{host}: the reset code did not arrive in Gmail within 4 minutes"
+        return "needs_you", f"{host}: the reset code did not arrive in Gmail within 2 minutes"
     code = got[1]
     snap = snapshot(run.page)
     boxes = [f for f in snap["fields"] if f["kind"] in ("code", "text", "number") and not f["value"]]
@@ -159,6 +163,9 @@ def _identifier_first(run, host: str, since: float) -> tuple[str, str] | None | 
         if after["errors"]:
             return "needs_you", f"{host}: the portal refused the new password"
         hosts.add((urlparse(run.page.url).hostname or host).removeprefix("www."))
+        for h in hosts:   # the portal now holds the derived password: the next run starts with it
+            cloud.account(h, run.email)
+            cloud.account(f"derived:{h}", run.email)
         run.pw_override = {**getattr(run, "pw_override", {}), **{h: pw for h in hosts}}   # every host of this login uses the password that was just set
         run.log("account recovery: new password set")
         return None
@@ -227,7 +234,7 @@ def recover(run, host: str, since: float) -> tuple[str, str] | None:
         if not _fill_and_submit(run, {"user name": username, "username": username, "email": email}):
             return "needs_you", f"{host}: couldn't submit the 'forgot password' form"
         brain.ledger_add(host, "reset")   # charged only now: the form really went out (a failed attempt used to burn the whole day's allowance)
-        got = mail.wait_mail(host, t1, brands, minutes=6, pattern=RESET_PAT)
+        got = mail.wait_mail(host, t1, brands, minutes=3, pattern=RESET_PAT)
     link = ""
     if got:
         urls = [u.rstrip(".,;)") for u in re.findall(r"https?://[^\s\"'<>)]+", got[1]) if re.search(r"reset|password|passwd|forgot|access", u, re.I) and not mail.BAD_LINK.search(u)]
@@ -290,6 +297,8 @@ def recover(run, host: str, since: float) -> tuple[str, str] | None:
             continue
         if after["errors"]:
             return "needs_you", f"{host}: the portal refused the new password"
+        cloud.account(host, run.email)
+        cloud.account(f"derived:{host}", run.email)
         run.pw_override = {**getattr(run, "pw_override", {}), host: pw}
         run.log("account recovery: new password set")
         break

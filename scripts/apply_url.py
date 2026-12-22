@@ -2,7 +2,7 @@
 
     python -m scripts.apply_url <job link> [<job link> ...]
 
-Needs: `python main.py` running and Chrome open with the FresherPilot extension (v1.16+, reloaded in chrome://extensions):
+Needs: `python main.py` running and Chrome open with the JobKite extension (v1.16+, reloaded in chrome://extensions):
 the app keeps the started run as "pending" and the extension pulls it within ~30 s (no app page has to be open). Prints ONE short line per job, so
 an assistant (Claude Code) can call this instead of driving the browser itself (a browser-driven LinkedIn Easy Apply
 cost 3-5% of a 5-hour limit; this costs a few hundred tokens)."""

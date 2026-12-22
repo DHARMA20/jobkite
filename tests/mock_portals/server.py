@@ -27,13 +27,13 @@ KINDS = ["Government Engineering College", "Institute of Technology", "College o
 def colleges(variant: str) -> list[str]:
     rows = [f"{k}, {c}" for c in CITIES for k in KINDS]
     rows += ["Indian Institute of Technology Bombay", "Indian Institute of Technology Madras", "National Institute of Technology Surathkal", "Savitribai Phule Pune University",
-             "Dr. Babasaheb Ambedkar Marathwada University", "MIT Academy of Engineering", "Vellore Institute of Technology", "Other", "Other - India"]
+             "University of Allahabad", "MIT Academy of Engineering", "Vellore Institute of Technology", "Other", "Other - India"]
     if variant == "exact":
-        rows.append("Government Engineering College, Chhatrapati Sambhajinagar")
+        rows.append("Government Engineering College, Prayagraj")
     elif variant == "alias":
-        rows = [r for r in rows if r != "Government Engineering College, Aurangabad"] + ["Government Engineering College, Aurangabad"]
+        rows = [r for r in rows if r != "Government Engineering College, Allahabad"] + ["Government Engineering College, Allahabad"]
     else:   # other: neither the exact name nor the old city name exists
-        rows = [r for r in rows if "Aurangabad" not in r and "Sambhajinagar" not in r]
+        rows = [r for r in rows if "Allahabad" not in r and "Prayagraj" not in r]
     return sorted(set(rows))
 
 

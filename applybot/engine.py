@@ -29,7 +29,9 @@ PORTAL = re.compile(r"(^|\.)(linkedin\.com|naukri\.com|indeed\.com|internshala\.
 
 
 MAX_STEPS = 70
-MAX_SECONDS = 15 * 60
+MAX_SECONDS = 8 * 60       # from here on a run goes on only while it is getting further (Jefferies, Dec 22: cut off one field before the end)
+HARD_SECONDS = 13 * 60     # never longer
+PAGE_SECONDS = 200         # one page without getting any further: you are told what is missing instead of minutes of new tries
 
 
 _NOT_RESUME = re.compile(r"cover ?letter|transcript|portfolio|photo|picture|image|avatar|logo|id proof|identity|certificate|marksheet|"
@@ -52,17 +54,34 @@ def f_label(fields: dict, i: str) -> str:
     return (fields.get(i) or {}).get('label', 'file')[:40] or 'file'
 
 
+CAPTCHA_ASK = re.compile(r"perform captcha|(enter|complete|solve|verify|fill|invalid|incorrect|wrong|type)( the)? (captcha|security check)|captcha (is )?(required|invalid|code)", re.I)
+
+
 class Run:
     def __init__(self, ctx, job: dict, profile: dict, accounts: list[str], resume_path: str, dry: bool):
         self.ctx, self.job, self.profile, self.accounts = ctx, job, profile, set(accounts)
         self.resume, self.dry = resume_path, dry
+        self._foreign_pages = set(ctx.pages) if getattr(ctx, "_fp_cdp", False) else set()
         self.page = ctx.new_page()
-        for stale in list(ctx.pages):   # tabs a persistent profile restores (new-tab page, about:blank): closed now that our own tab exists
+        if getattr(ctx, "_fp_cdp", False):
             try:
-                if stale != self.page and not re.match(r"^https?://", stale.url or ""):
-                    stale.close()
+                self.page.set_viewport_size({"width": 1366, "height": 850})
             except Exception:  # noqa: BLE001
                 pass
+        else:
+            for stale in list(ctx.pages):   # tabs a persistent profile restores (new-tab page, about:blank): closed now that our own tab exists
+                try:
+                    if stale != self.page and not re.match(r"^https?://", stale.url or ""):
+                        stale.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        try:   # an element that is gone answers in seconds (15 s x every look made runs seem hung); opening pages keeps its long limit
+            ctx.set_default_timeout(5000)
+            ctx.set_default_navigation_timeout(45000)
+            ctx.on("close", lambda *_: self.log("the Chrome window was closed"))
+            self.page.once("crash", lambda *_: self.log("the page crashed (Chrome ran out of memory?)"))
+        except Exception:  # noqa: BLE001
+            pass
         self.steps: list[str] = []
         self.created: set[str] = set()      # domains where an account was created in this run
         self.tried_signin: set[str] = set()
@@ -92,7 +111,12 @@ class Run:
     def log(self, msg: str) -> None:
         line = f"{int(time.time() - self.t0):>3}s {msg}"
         self.steps.append(line)
-        print("   " + line, flush=True)
+        from . import stall
+        stall.beat()
+        try:
+            print("   " + line, flush=True)
+        except OSError:   # the app that started us was closed: its pipe is gone, the application goes on
+            pass
 
     def _real_pages(self) -> list:
         """Open tabs that show a real web page. Chrome's own pages (new-tab page, about:blank, chrome://) are never ours: a persistent profile restores a
@@ -100,6 +124,8 @@ class Run:
         out = []
         for p in self.ctx.pages:
             try:
+                if p in getattr(self, "_foreign_pages", ()):
+                    continue
                 if not p.is_closed() and re.match(r"^https?://", p.url or "") and "google.com/_/chrome/newtab" not in p.url:
                     out.append(p)
             except Exception:  # noqa: BLE001
@@ -515,13 +541,21 @@ class Run:
             return "failed", "Couldn't open the apply link"
         last, same = "", 0
         for step in range(MAX_STEPS if not self.loop else 110):
-            if time.time() - self.t0 > MAX_SECONDS:
+            if time.time() - self.t0 > (HARD_SECONDS if time.time() - getattr(self, "_progress_at", self.t0) < 75 else MAX_SECONDS):
                 return "needs_you", "Took too long, finish it by hand"
             self.settle()
             if step % 4 == 0:
                 cloud.alive(self.job["id"])
             snap = snapshot(self.page)
             kind = classify(snap)
+            made = getattr(self, "_new_account", None)
+            if made and kind not in ("create_account", "account_exists"):
+                self._new_account = None
+                cloud.account(made, self.email)
+                cloud.account(f"derived:{made}", self.email)
+            late = self._no_progress(snap, kind)
+            if late:
+                return "needs_you", late
             from . import trace as _trace
             snap["aria"] = _trace.aria(self.page)   # the browser's own view of the page: recorder + AI on stuck pages (a flat snapshot loses grouping/state)
             self.trace.step(self.page, snap, kind, self.steps)
@@ -533,6 +567,18 @@ class Run:
                 except Exception:  # noqa: BLE001
                     pass
                 continue
+            from . import trust
+            if trust.MESSENGER.search(snap["host"] or "") and not trust.MESSENGER.search(trust.host_of(str(self.job.get("url") or ""))):
+                why = "needs a browser extension to apply" if "google.com" in snap["host"] else "leads to a chat / social page, not to an application"
+                return "needs_you", f"This link {why} ({snap['host']})"
+            if trust.MESSENGER.search(snap["host"] or ""):
+                return "needs_you", f"This link opens {snap['host']}, not an application page"
+            if (re.search(r"(^|\.)linkedin\.com$", snap["host"] or "")
+                    and not re.search(r"linkedin\.com", str(self.job.get("url") or ""), re.I)):
+                # Dec 18: a company job page's "Apply" opened LinkedIn's "Continue as ..." verification and the AI pressed "Send me a code" /
+                # "Resend code": the owner got LinkedIn OTP mails. LinkedIn is the owner's own login (extension territory): never operate it here.
+                self.log("landed on linkedin.com (login / verification): not touching it")
+                return "needs_you", "The job's Apply link leads to LinkedIn's sign-in. Apply from the LinkedIn job in your own Chrome (not touched here)"
             if not snap["fields"] and re.search(r"\b(414|431)\b.{0,40}(too long|too large)|request-?uri too long|request header( or cookie)? too large|http (error )?414",
                                                 (snap.get("text") or "")[:1500] + " " + (self.page.title() or ""), re.I):
                 # Accenture's Azure B2C login (Nov 27) answered HTTP 414: a redirect loop fed by stale cookies in the runner's saved Chrome profile.
@@ -603,6 +649,9 @@ class Run:
                     self.page.screenshot(path=shot, full_page=False, timeout=4000)
             except Exception:  # noqa: BLE001
                 pass
+            if self.loop and kind == "create_account" and snap["host"] in self.__dict__.get("_app_signup", set()) \
+                    and all(f.get("value") for f in snap["fields"] if f["kind"] == "password"):
+                kind = "form"   # a whole application with password boxes in it: those are typed, the form agent does the rest
             self.log(f"{kind} @ {snap['host']} fields={len(snap['fields'])} buttons={len(snap['buttons'])}" + (f" errors={len(snap['errors'])}" if snap["errors"] else "")
                      + " | b: " + ", ".join(x["text"][:22] + ("(off)" if x["disabled"] else "") for x in snap["buttons"][:9])
                      + (" | f: " + ", ".join(f"{x['kind']}:{x['label'][:24]}" for x in snap["fields"][:5]) if snap["fields"] else "")
@@ -681,6 +730,21 @@ class Run:
         parts = [x for x in urlparse(url).path.split("/") if x and not re.fullmatch(r"[a-z]{2}-[A-Za-z]{2}", x)]
         return len(parts) <= 1 and not re.search(r"/(job|jobs|apply|application|requisition)/", urlparse(url).path, re.I)
 
+    def _no_progress(self, snap: dict, kind: str) -> str:
+        """Why this run should end now ('' = go on): the same page for PAGE_SECONDS while its number of open required fields has not gone down."""
+        now = time.time()
+        page = (snap["host"], snap["url"].split("?")[0].split("#")[0], tuple(h.strip()[:60] for h in snap.get("headings", [])[:3]))
+        empty = [f["label"].strip(" *")[:50] for f in snap["fields"] if f.get("required") and not f.get("value") and f["kind"] not in ("file", "checkbox")]
+        best = self.__dict__.setdefault("_page_best", {})
+        if page not in best or len(empty) < best[page][0]:   # a new page, or fewer open questions than ever before on it
+            best[page] = (len(empty), now)
+            self._progress_at = now
+        if now - getattr(self, "_progress_at", now) <= PAGE_SECONDS or kind in ("submitted", "already_applied", "closed", "captcha", "blocked"):
+            return ""
+        err = "; ".join(e[:80] for e in snap.get("errors", [])[:2])
+        return (f"Stuck on one page for {PAGE_SECONDS // 60}+ min" + (f": still empty: {', '.join(empty[:5])}" if empty else "") + (f" | the page says: {err}" if err else "")
+                + ". Finish it in the open window")
+
     def handle(self, kind: str, snap: dict, same: int) -> tuple[str, str] | None:
         if self.loop and kind in ("form", "unknown", "job_detail"):
             if kind == "job_detail":
@@ -713,7 +777,8 @@ class Run:
         if kind == "closed":
             return "closed", "The posting is closed or removed"
         if kind in ("captcha", "blocked"):
-            if same == 0:
+            self._blocked_looks = getattr(self, "_blocked_looks", 0) + 1
+            if same == 0 and self._blocked_looks <= 2:   # a check page that redraws itself looked "new" every time (JobDiva, Dec 22: 118 s)
                 self.page.wait_for_timeout(7000)   # some checks clear by themselves
                 return None
             if kind == "captcha" and not getattr(self, "_captcha_prefilled", False) and len(snap.get("fields") or []) > 1:
@@ -728,9 +793,20 @@ class Run:
                     self.log(f"pre-fill before the CAPTCHA failed: {str(exc)[:80]}")
             return "blocked", "Bot check / CAPTCHA: needs you"
         if kind == "account_exists":   # a previous try already created it: use the password we derive for this portal
-            self.created.add(snap["host"])
-            cloud.account(snap["host"], self.email)
+            host = snap["host"]
+            self.__dict__.setdefault("_made_now", set()).discard(host)   # refused as new: it is an older account
+            self._new_account = None
+            if host not in self.accounts:   # not one we saved: only this portal's own password may be tried on it, then a reset mail
+                self.accounts.add(f"derived:{host}")
+                cloud.account(f"derived:{host}", self.email)
+            self.accounts.add(host)
+            cloud.account(host, self.email)
             b = next((x for x in snap["buttons"] if re.match(r"^(sign ?in|log ?in|login|back to (the )?(log ?in|sign ?in)( page)?)$", x["text"], re.I) and not x["disabled"]), None)
+            if not b and not getattr(self, "_back_to_signin", False):   # the sign-up page has no way back: the job page leads to the sign-in again
+                self._back_to_signin = True
+                self.log("the account already exists: back to the job page to sign in")
+                self.page.goto(self.job["url"], wait_until="domcontentloaded", timeout=45000)
+                return None
             if not b:
                 return "needs_you", f"An account for {snap['host']} already exists and I can't find its sign-in button"
             self.press(snap, b)
@@ -804,9 +880,22 @@ class Run:
         return None
 
     # ------------------------------------------------------------------ accounts
+    def _pws(self, host: str) -> list[str]:
+        """An account saved before Dec 22 may hold the owner's own password; one made since then ('derived:<host>' is saved) never does."""
+        reg = self._login_of(host)
+        if reg and f"derived:{host}" not in self.accounts:   # the account was made on another host of this company: that host's own password
+            return cloud.passwords_for(reg)
+        old = host in self.accounts and f"derived:{host}" not in self.accounts and host not in getattr(self, "_made_now", set())
+        return cloud.passwords_for(host, old)
+
+    def _login_of(self, host: str) -> str:
+        """The host where this sign-in page's accounts are REGISTERED ('' = here). Infosys: sign-in on intapidm.infosysapps.com, sign-up on
+        career.infosys.com; a password derived from the sign-in host could never be right."""
+        return next((a.split("=", 1)[1] for a in self.accounts if a.startswith(f"login:{host}=")), "")
+
     def email_pw(self, host: str) -> tuple[str, str]:
         """(user name or email, password) for a portal: after an account recovery the recovered user name and the new password."""
-        pws = cloud.passwords_for(host)
+        pws = self._pws(host)
         who = getattr(self, "usernames", {}).get(host) or self.email
         if host in getattr(self, "pw_override", {}):
             return who, self.pw_override[host]
@@ -825,12 +914,17 @@ class Run:
     def wait_for_owner_login(self, snap: dict) -> tuple[str, str] | None:
         """A job portal shows its login page: the owner signs in once in this Chrome window (asked on Telegram); the session is kept for good."""
         host = snap["host"]
+        job_host = re.sub(r"^https?://(www\.)?", "", str(self.job.get("url") or "")).split("/")[0].lower()
+        if not PORTAL.search(job_host):
+            # A company portal sent us to a job board's login (Microsoft careers: "Sign in using LinkedIn", Dec 10): that is a
+            # social sign-in, never ours to do and not worth a 20-min wait in a window the owner doesn't watch: hand it over now
+            return "needs_you", f"{job_host} only offers sign-in through {host} (social login): apply there by hand"
         self.log(f"not signed in to {host}: asking the owner once")
         try:
             cloud.otp_request(self.job["id"], "login", f"Sign in to {host} in the Chrome window on your laptop (only the first time).", host)
         except Exception:  # noqa: BLE001
             pass
-        end = time.time() + 20 * 60
+        end = time.time() + 3 * 60   # was 20 min: every other waiting job stood still for someone who may not be there (Dec 22)
         while time.time() < end:
             self.page.wait_for_timeout(5000)
             cloud.alive(self.job["id"])
@@ -847,6 +941,26 @@ class Run:
         host = snap["host"]
         if PORTAL.search(host):
             return self.wait_for_owner_login(snap)
+        from . import trust
+        if not trust.may_have_account(host, self.job):
+            return "needs_you", trust.refusal(host, self.job)
+        # a CAPTCHA next to the password box: pressing Sign in without it is refused and was counted as a wrong password (Darwinbox, Dec 18)
+        if any(CAPTCHA_ASK.search(e) for e in snap["errors"]) or CAPTCHA_ASK.search(snap["text"][:3000]):
+            return "blocked", f"{host}: the sign-in page has a CAPTCHA: sign in by hand in the open window"
+        if host in getattr(self, "_made_now", set()) and host in self.tried_signin:
+            # OUR brand-new account is refused: the password is the one we just typed, so the account waits for its e-mail link (Caterpillar's
+            # Workday says "wrong e-mail or password or locked"). Never a second password, never a reset.
+            if not getattr(self, "_new_acct_mail", False):
+                self._new_acct_mail = True
+                self.log("the new account is refused: looking for its verification mail")
+                got = mail.wait(host, self.t0 - 60, "link", 1.5, [self.job.get("company", "")])
+                if got and got[1].startswith("http"):
+                    self.page.goto(got[1], wait_until="domcontentloaded", timeout=40000)
+                    self.page.goto(self.job["url"], wait_until="domcontentloaded", timeout=40000)
+                    self.tried_signin.discard(host)
+                    brain.ledger_clear(host, "signin")
+                    return None
+            return "needs_you", f"{host}: the new account cannot sign in yet and no verification mail came: open the portal's mail, then run this job again"
         if any(re.search(r"resend account verification|verify (your )?(e-?mail|account)|verification (link|e-?mail)", b["text"], re.I) for b in snap["buttons"]) or \
                 any(re.search(r"verif|not (yet )?(been )?(activated|confirmed)", e, re.I) for e in snap["errors"]):
             # Workday: right after "Create Account" the sign-in refuses until the mailed link is opened. Read it from Gmail; never treat this as a wrong password.
@@ -880,10 +994,11 @@ class Run:
                 return res
             self.tried_signin.discard(host)
             return None
-        known = host in self.accounts or host in self.created
-        make = self._find_link(snap, re.compile(r"(create (an )?account|register|sign ?up|new (user|candidate)|don't have an account|join)", re.I))
+        known = host in self.accounts or host in self.created or bool(self._login_of(host))
+        make = self._find_link(snap, re.compile(r"(create (an |a new |your )?account|create one|register|sign ?up|new (user|candidate)|don't have an account|join)", re.I))
         if not known and make and host not in self.clicked_create:
             self.clicked_create.add(host)
+            self._signup_from = host
             self.log("no account here yet: opening 'create account'")
             act.click(self.page, locate(snap, make["id"]))
             return None
@@ -906,7 +1021,7 @@ class Run:
                 r = self._press(snap, re.compile(r"^(sign ?in|log ?in|login|continue|next|submit)$", re.I))
                 self._wait_signin_result(before, email_step=True)
                 return r
-        if host in self.tried_signin and self.pw_idx.get(host, 0) == 0 and len(cloud.passwords_for(host)) > 1:
+        if host in self.tried_signin and self.pw_idx.get(host, 0) == 0 and len(self._pws(host)) > 1:
             self.pw_idx[host] = 1
             self.tried_signin.discard(host)
             email, pw = self.email_pw(host)
@@ -975,8 +1090,10 @@ class Run:
         host = snap["host"]
         if getattr(self, "_docs_done", None) is None:
             self._docs_done = set()
+        from .plan import error_demands_doc
         for b in snap["buttons"]:
-            if b["disabled"] or not self.DOC_LINK.search(b["text"]) or SOCIAL.search(b["text"]) or f"{host}|{b['text']}" in self._docs_done:
+            is_doc = bool(self.DOC_LINK.search(b["text"])) or error_demands_doc(snap.get("errors"), b["text"])
+            if b["disabled"] or not is_doc or SOCIAL.search(b["text"]) or f"{host}|{b['text']}" in self._docs_done:
                 continue
             self._docs_done.add(f"{host}|{b['text']}")
             self.log(f"opening '{b['text'][:50]}' to accept it")
@@ -1103,16 +1220,47 @@ class Run:
         host = snap["host"]
         if PORTAL.search(host):
             return self.wait_for_owner_login(snap)
+        from . import trust
+        if not trust.may_have_account(host, self.job):
+            return "needs_you", trust.refusal(host, self.job)
+        tries = self.__dict__.setdefault("_create_tries", {})
+        if tries.get(host, 0) >= 3:   # jobseager, Dec 18: the same refused sign-up form was sent 15 times in 13 minutes
+            return "needs_you", f"{host} refused the sign-up 3 times" + (f": {'; '.join(snap['errors'][:2])[:160]}" if snap["errors"] else " without saying why")
+        src = getattr(self, "_signup_from", "")
+        if src and src != host and not self._login_of(src):
+            self.accounts.add(f"login:{src}={host}")
+            cloud.account(f"login:{src}={host}", self.email)
+        self.__dict__.setdefault("_made_now", set()).add(host)   # from here on this host's password is the derived one
         email, pw = self.email_pw(host)
         pwf = [f for f in snap["fields"] if f["kind"] == "password"]
         for f in pwf:
             act.set_text(self.page, locate(snap, f["id"]), pw)
+        big = self.__dict__.setdefault("_app_signup", set())
+        if self.loop and host not in big and (len([f for f in snap["fields"] if f["kind"] not in ("password", "checkbox")]) >= 12
+                                              or any(f["kind"] == "file" for f in snap["fields"])):
+            # SuccessFactors (YASH, Dec 22): resume, experience, currency... and a password on ONE page. This small sign-up code filled it blindly and
+            # was refused 3 times in 4 minutes; the form agent opens lists, uploads the resume and reads the errors.
+            big.add(host)
+            self.log("the sign-up page is a whole application: password typed, the form agent fills the rest")
+            self.accept_documents(snap)
+            return None
         others = [f for f in snap["fields"] if f["kind"] != "password"]
         ans = resolve(others, self.profile, self.job, self.ai)
-        for f in others:
+        t_fill = time.time()
+        left = 0
+        for f in sorted(others, key=lambda x: not x.get("required")):   # what the account needs first
             a = ans.get(f["id"])
-            if a and a["value"]:
-                act.apply_answer(self.page, snap, f, a)
+            if not (a and a["value"]):
+                continue
+            if not f.get("required") and time.time() - t_fill > 40:   # YASH (SuccessFactors), Dec 22: a 30-field sign-up page, minutes on its optional lists
+                left += 1
+                continue
+            t1 = time.time()
+            ok = act.apply_answer(self.page, snap, f, a)
+            if time.time() - t1 > 6:
+                self.log(f"sign-up field '{f['label'][:40]}': {'set' if ok else 'not set'} ({time.time() - t1:.0f} s)")
+        if left:
+            self.log(f"sign-up: {left} optional field(s) left empty to save time")
         from .answers import CONSENT, MARKETING
         for f in others:   # consent boxes on a sign-up form ("Yes I Consent", "I agree...") are part of creating the account
             if f["kind"] == "checkbox" and not f.get("checked") and (f["required"] or CONSENT.search(f["label"])) and not MARKETING.search(f["label"]):
@@ -1121,10 +1269,11 @@ class Run:
         if (any(re.search(r"privacy|terms|agreement|statement|accept", e, re.I) for e in snap["errors"]) or True) and self.accept_documents(snap):
             return None
         self.log("creating the account")
+        tries[host] = tries.get(host, 0) + 1
         self.created.add(host)
         r = self._press(snap, re.compile(r"(create|register|sign ?up|join|submit|continue|next)", re.I))
         if not r:
-            cloud.account(host, email)
+            self._new_account = host   # saved once the page has accepted it (see run): a refused sign-up was saved as a new account
         return r
 
     def do_otp(self, snap: dict) -> tuple[str, str] | None:
@@ -1355,8 +1504,8 @@ class Run:
             return True
         sk = self.profile.get("skills")
         mine = ([i for r in (sk.get("rows") or []) for i in r.get("items", [])] + list(sk.get("also_know") or [])) if isinstance(sk, dict) else []
-        from .workday import CORE_SKILLS
-        for s in mine + form_only(self.profile) + [x for x in CORE_SKILLS if self._supported(x)]:
+        from . import person
+        for s in mine + form_only(self.profile) + [x for x in person.main_skills(self.profile) if self._supported(x)]:
             if choose.skill_row([item], s):
                 return True
         return False
@@ -1533,7 +1682,7 @@ class Run:
         exec_ = self.__dict__.setdefault("_vx_exec", [])
         if a == "click":
             text = (m["text"] or "").strip()
-            if _plan.BLOCKED.search(text) or vision.NAV.match(text):
+            if (_plan.BLOCKED.search(text) and not _plan.error_demands_doc(snap.get("errors"), text)) or vision.NAV.match(text):
                 self.log(f"vision: refused to click {text!r}")
                 st["fails"] += 1
                 return None

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>FresherPilot</title>
+    <title>JobKite</title>
     <style>
       :root { --bg: #f4f3ef; --card: #ffffff; --text: #17181c; --muted: #6a6d75; --line: #e3e0d6; --ink: #17181c; --on-ink: #fff; --ok: #138a5b; --work: #2563d9; --wait: #b86e00; --bad: #cc3340; --wait-bg: #fbefd6; --bad-bg: #fbe4e6; }
       @media (prefers-color-scheme: dark) { :root { --bg: #0d0f13; --card: #151820; --text: #eef0f4; --muted: #8a90a0; --line: #262b36; --ink: #eef0f4; --on-ink: #0d0f13; --ok: #3ad69a; --work: #6ea0ff; --wait: #f2b246; --bad: #ff6b75; --wait-bg: rgba(242,178,70,.14); --bad-bg: rgba(255,107,117,.14); } }
@@ -37,7 +37,7 @@
   </head>
   <body>
     <main>
-      <div class="hd"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4 14h6l-1 7 9-12h-6z"/></svg></span><h1>FresherPilot</h1><span class="conn"><span id="cdot" class="dot"></span><span id="ctxt">Checking…</span></span></div>
+      <div class="hd"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 3 9 6 6 17l11-3.5zM20 3 6 17M9 6l8 7.5M6 17c-.3 2.2-2.2 1.6-3 4"/></svg></span><h1>JobKite</h1><span class="conn"><span id="cdot" class="dot"></span><span id="ctxt">Checking…</span></span></div>
       <section class="card" id="live" hidden>
         <div class="state" id="state"><span class="dot"></span><div><b id="stT">…</b><span id="stS"></span></div></div>
         <div class="row"><button class="small" id="liveBtn" type="button"></button><button class="small" id="stopBtn" type="button" hidden>Stop</button></div>
@@ -52,7 +52,7 @@
         <button id="applied" type="button" class="small" hidden>Mark this job as applied</button>
         <p class="muted">Green outline = filled, orange = needs you. For forms with several steps, press Fill on each step. Shortcut: Alt+Shift+F.</p>
       </section>
-      <div class="foot"><a id="openApp" href="#">Open FresherPilot</a><a id="openProfile" href="#">Edit profile</a></div>
+      <div class="foot"><a id="openApp" href="#">Open JobKite</a><a id="openProfile" href="#">Edit profile</a></div>
       <details><summary>Settings</summary><input id="serverUrl" type="text" placeholder="http://localhost:8000" /></details>
     </main>
     <script src="popup.js"></script>

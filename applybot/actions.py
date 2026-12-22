@@ -19,11 +19,47 @@ _LIST_OPEN_JS = """() => {
 }"""
 
 
+_FRAME = None   # the frame of the control being worked on (a Greenhouse form embedded in the company's page is an iframe)
+
+
+def enter(loc) -> None:
+    """Remember which frame `loc` lives in. Dec 22, Databricks: every list look-up read the OUTER page, so no dropdown of an embedded form ever
+    showed an option and each one burned its whole time limit."""
+    global _FRAME
+    try:
+        h = loc.element_handle(timeout=1500)
+        _FRAME = h.owner_frame() if h else None
+        if h:
+            h.dispose()
+    except Exception:  # noqa: BLE001
+        _FRAME = None
+
+
+def scope(page):
+    """Where lists / confirmations of the current control are looked up: its own frame, else the page."""
+    try:
+        if _FRAME is not None and not _FRAME.is_detached() and _FRAME.page == page:
+            return _FRAME
+    except Exception:  # noqa: BLE001
+        pass
+    return page
+
+
+def _box(loc) -> dict | None:
+    """The control's box in ITS OWN frame's coordinates (bounding_box() answers in the outer page's)."""
+    try:
+        b = loc.evaluate("e => { const r = e.getBoundingClientRect(); return {x: r.left, y: r.top, width: r.width, height: r.height}; }", timeout=1500)
+        return b if b and (b["width"] or b["height"]) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def esc(page) -> None:
     """Escape closes an OPEN list. With nothing open it reaches the page and closes the application dialog itself (Dec 5 DataArt, Nov 12
     LinkedIn): so it is pressed only while a list / menu is visibly open."""
     try:
-        if page.evaluate(_LIST_OPEN_JS):
+        sc = scope(page)
+        if sc.evaluate(_LIST_OPEN_JS) or (sc is not page and page.evaluate(_LIST_OPEN_JS)):
             page.keyboard.press("Escape")
     except Exception:  # noqa: BLE001
         pass
@@ -45,15 +81,52 @@ def _scroll(loc) -> None:
         pass
 
 
+_ARM_JS = """e => { const w = e.ownerDocument.defaultView; if (w === w.top) return 0; if (w.__fpLost) return 2; w.__fpSeen = 0;
+    const f = () => { w.__fpSeen = 1; }; for (const t of ['pointermove', 'mousemove', 'mouseover']) w.addEventListener(t, f, {capture: true, once: true}); return 1; }"""
+_DELIVER_JS = """e => { const w = e.ownerDocument.defaultView, r = e.getBoundingClientRect();
+    const o = {bubbles: true, cancelable: true, composed: true, view: w, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2};
+    e.dispatchEvent(new w.PointerEvent('pointerdown', o)); e.dispatchEvent(new w.MouseEvent('mousedown', o)); if (e.focus) e.focus();
+    e.dispatchEvent(new w.PointerEvent('pointerup', o)); e.dispatchEvent(new w.MouseEvent('mouseup', o)); e.click(); }"""
+LOST_CLICKS = 0
+
+
+def mouse(page, loc, **kw) -> None:
+    """loc.click(), checked first for an EMBEDDED form. Databricks (Greenhouse in an iframe), Dec 22: Chrome gave all mouse input to the outer page's
+    <iframe> element; the form got none and no error was raised: ticks, list rows and Submit silently did nothing. The lost press also took the
+    focus away, which closed the open list before anything could repair it. So the mouse is only MOVED there first: when the frame does not see it,
+    the press is delivered inside the frame INSTEAD of a real click (never both, so nothing is pressed twice)."""
+    global LOST_CLICKS
+    try:
+        state = int(loc.evaluate(_ARM_JS, timeout=1000))
+    except Exception:  # noqa: BLE001
+        state = 0
+    if state == 1:
+        try:
+            loc.hover(**{a: b for a, b in kw.items() if a in ("timeout", "force")})
+            for _ in range(4):
+                if loc.evaluate("e => e.ownerDocument.defaultView.__fpSeen !== 0", timeout=800):
+                    state = 0
+                    break
+                page.wait_for_timeout(60)
+        except Exception:  # noqa: BLE001
+            state = 0   # covered / gone: the normal click reports it
+    if not state:
+        loc.click(**kw)
+        return
+    LOST_CLICKS += 1
+    loc.evaluate("e => { e.ownerDocument.defaultView.__fpLost = 1; if (e.disabled) throw new Error('disabled'); }", timeout=1000)
+    loc.evaluate(_DELIVER_JS, timeout=2000)
+
+
 def click(page, loc) -> bool:
     """Real click; scrolls into view, waits for it to be enabled, falls back to force and then to a DOM click."""
     _scroll(loc)
     for attempt in (0, 1, 2):
         try:
             if attempt == 0:
-                loc.click(timeout=4000)
+                mouse(page, loc, timeout=4000)
             elif attempt == 1:
-                loc.click(timeout=3000, force=True)
+                mouse(page, loc, timeout=3000, force=True)
             else:
                 loc.evaluate("e => e.click()")
             return True
@@ -120,7 +193,7 @@ def set_text(page, loc, value: str) -> bool:
             if attempt == 0:
                 loc.fill(value, timeout=4000)
             elif attempt == 1:
-                loc.click(timeout=3000)
+                mouse(page, loc, timeout=3000)
                 page.keyboard.press("Control+A")
                 page.keyboard.press("Delete")
                 loc.press_sequentially(value, delay=12, timeout=8000)
@@ -226,7 +299,7 @@ def choose_radio(page, snap: dict, field: dict[str, Any], value: str) -> bool:
 
 def _lists_open(page) -> bool:
     try:
-        return bool(page.evaluate("""(sel) => Array.from(document.querySelectorAll(sel)).some((e) => { const q = e.getBoundingClientRect(), cs = getComputedStyle(e);
+        return bool(scope(page).evaluate("""(sel) => Array.from(document.querySelectorAll(sel)).some((e) => { const q = e.getBoundingClientRect(), cs = getComputedStyle(e);
             return q.width > 2 && q.height > 2 && cs.visibility !== 'hidden' && cs.display !== 'none' && (e.innerText || '').trim(); })""", OPTION_SEL))
     except Exception:  # noqa: BLE001
         return False
@@ -256,13 +329,11 @@ def visible_options(page, near=None) -> list[tuple[Any, str]]:
         box = None
         ctrl = ""
         if near is not None:
-            try:
-                box = near.bounding_box(timeout=1500)
-            except Exception:  # noqa: BLE001
-                box = None
+            box = _box(near)
             if not box:
                 return []
-        rows = page.evaluate("""([sel, b]) => { const els = Array.from(document.querySelectorAll(sel)); const cand = [];
+        sc = scope(page)
+        rows = sc.evaluate("""([sel, b]) => { const els = Array.from(document.querySelectorAll(sel)); const cand = [];
             for (let i = 0; i < els.length && cand.length < 400; i++) {
                 const e = els[i], q = e.getBoundingClientRect();
                 if (q.width < 2 || q.height < 2) continue;
@@ -286,7 +357,7 @@ def visible_options(page, near=None) -> list[tuple[Any, str]]:
                 if (d < bd) { bd = d; best = cs; }
             }
             return best.slice(0, 150).map((c) => [c[0], c[1]]); }""", [OPTION_SEL, box])
-        loc = page.locator(OPTION_SEL)
+        loc = sc.locator(OPTION_SEL)
         return [(loc.nth(i), t) for i, t in rows]
     except Exception:  # noqa: BLE001
         return []
@@ -299,7 +370,7 @@ def _list_complete(page, n: int) -> bool:
     """The open list shows every row: its scroll box has nothing hidden and no aria-setsize says there are more. A long / virtualized list that
     renders only some rows is PARTIAL: its first rows are not 'the options' (Nov 24 audit: 8 of 200+ countries were taken as the whole list)."""
     try:
-        return bool(page.evaluate("""(n) => { const l = [...document.querySelectorAll('[role=listbox],ul[class*=option i],[class*=menu-list i],[data-automation-id=activeListContainer]')]
+        return bool(scope(page).evaluate("""(n) => { const l = [...document.querySelectorAll('[role=listbox],ul[class*=option i],[class*=menu-list i],[data-automation-id=activeListContainer]')]
             .filter(e => { const r = e.getBoundingClientRect(); return r.width > 3 && r.height > 3; }).pop(); if (!l) return false;
             if (l.scrollHeight > l.clientHeight + 2) return false;
             const o = l.querySelector('[aria-setsize]'); if (o && +o.getAttribute('aria-setsize') > n) return false;
@@ -313,6 +384,7 @@ def read_combo_options(page, loc) -> list[str]:
     the list was read completely."""
     global LAST_READ_COMPLETE
     LAST_READ_COMPLETE = False
+    enter(loc)
     try:
         close_open_lists(page)
         click(page, loc)
@@ -340,12 +412,10 @@ LAST_COMBO = ""   # what the last failed dropdown looked like (for the log: opti
 def pick_in_scrolling_list(page, loc, names: list[str]) -> bool:
     """Open a listbox button, scroll through ALL its rows (long lists only render the visible ones) and click the row whose text EQUALS one of the
     wanted names (never a prefix guess: type-ahead picked Indonesia for India). True only when the control then shows that text."""
-    try:
-        box = loc.bounding_box(timeout=1500)
-    except Exception:  # noqa: BLE001
-        box = None
+    box = _box(loc)
     if not box:
         return False
+    sc = scope(page)
     close_open_lists(page)
     click(page, loc)
     page.wait_for_timeout(350)
@@ -358,7 +428,7 @@ def pick_in_scrolling_list(page, loc, names: list[str]) -> bool:
         target = re.sub(r"[^a-z0-9]+", " ", (name if keep else re.sub(r"\(.*\)", "", name)).lower()).strip()
         if len(target) < 3:
             continue
-        found = page.evaluate(r"""async ([b, target, keep]) => {
+        found = sc.evaluate(r"""async ([b, target, keep]) => {
             const norm = (t) => (t || '').toLowerCase().replace(keep ? /[()]/g : /\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
             const lists = Array.from(document.querySelectorAll('ul[role=listbox]')).filter(u => { const q = u.getBoundingClientRect();
                 return q.height > 20 && q.bottom > 0 && q.top < innerHeight && q.top > b.y - 480 && q.top < b.y + b.height + 480; });
@@ -377,14 +447,14 @@ def pick_in_scrolling_list(page, loc, names: list[str]) -> bool:
         if found == "ok":
             # the row is found AGAIN by its text right now (virtualized lists recycle their rows while they scroll: a node stamped earlier is gone)
             try:
-                row = page.locator("ul[role=listbox] li[role=option]").filter(has_text=re.compile(r"^\s*" + re.escape(name.strip()) + r"\s*$", re.I)).first
+                row = sc.locator("ul[role=listbox] li[role=option]").filter(has_text=re.compile(r"^\s*" + re.escape(name.strip()) + r"\s*$", re.I)).first
                 if not row.count():
-                    row = page.locator("ul[role=listbox] li[role=option]").filter(has_text=name.strip()).first
+                    row = sc.locator("ul[role=listbox] li[role=option]").filter(has_text=name.strip()).first
                 inner = row.locator("button, [role=button]").first
-                (inner if inner.count() else row).click(timeout=2500)
+                mouse(page, inner if inner.count() else row, timeout=2500)
             except Exception:  # noqa: BLE001
                 try:
-                    page.locator("ul[role=listbox] li[role=option]").filter(has_text=name.strip()).first.evaluate("e => e.click()")
+                    sc.locator("ul[role=listbox] li[role=option]").filter(has_text=name.strip()).first.evaluate("e => e.click()")
                 except Exception:  # noqa: BLE001
                     pass
             page.wait_for_timeout(250)
@@ -440,7 +510,7 @@ PLACE_ALIASES = [   # (new / local name, name a list is likely to use): Indian p
 
 
 def value_variants(value: str) -> list[str]:
-    """The wanted value first, then equivalents a list may use instead: renamed places (Chhatrapati Sambhajinagar -> Aurangabad), the text without
+    """The wanted value first, then equivalents a list may use instead: renamed places (Prayagraj -> Allahabad), the text without
     its trailing ', city' / bracket, and a shorter form. Used wherever an exact row is missing: never retry the same text, try the next variant."""
     v = re.sub(r"\s+", " ", str(value or "")).strip()
     out: list[str] = [v] if v else []
@@ -461,7 +531,7 @@ def value_variants(value: str) -> list[str]:
     nobr = re.sub(r"\([^)]*\)", " ", v)
     add(nobr)
     if "," in v:
-        add(v.split(",")[0])                      # "Government Engineering College, Chhatrapati Sambhajinagar" -> the college
+        add(v.split(",")[0])                      # "Government Engineering College, Prayagraj" -> the college
         add(aliased(v.split(",")[0] + " " + v.split(",")[-1]))
         add(re.sub(r",[^,]*$", "", v))
     # No "first 2-3 words" forms (Nov 24 audit: "Bachelor of" picked "Bachelor of Arts" for Bachelor of Engineering). Shorter SEARCH text for
@@ -517,7 +587,7 @@ def set_workday_multiselect(page, loc, value: str, alts: list[str] | None = None
     is_source = bool(_SOURCE_Q.search(q))
     alts = list(alts or []) + [x for x in value_variants(value)[1:] if x not in (alts or [])]
     other_ok = bool(re.search(r"school|university|college|institution|field of study|degree|major", q, re.I))
-    # one answer that holds a comma ("Government Engineering College, Chhatrapati Sambhajinagar", "Pune, Maharashtra") is ONE item: splitting it
+    # one answer that holds a comma ("Government Engineering College, Prayagraj", "Pune, Maharashtra") is ONE item: splitting it
     # searched the city alone, found no row and ended on "Other", which replaced the right college (Dec 5 college_exact). Commas separate items
     # only in a list question that is not about a fact, and never when the whole value is one of the candidate's facts.
     one_fact = other_ok or choose.norm(value) in {choose.norm(f) for f in choose.FACTS} or choose.expand_to_fact(value) != value
@@ -546,6 +616,7 @@ def set_workday_multiselect(page, loc, value: str, alts: list[str] | None = None
 import time as _time
 
 FIELD_BUDGET_S = 45   # one field gets this long (all its searches, fallbacks, retries); then the caller moves on (Other / skip / ask), never minutes
+BUDGET_S = FIELD_BUDGET_S   # workday._generic lowers it while CODE fills a page: a widget it cannot work is the AI's, not worth 45 s each
 _DEADLINE = 0.0
 
 
@@ -697,6 +768,7 @@ def set_combo(page, loc, value: str, alts: list[str] | None = None) -> bool:
     """Custom dropdown / search-box dropdown (Workday...): open it, type a NAME to filter (never '+91': the list is searched by name),
     click the option that means the same as value, and only call it done when the list has closed. Keyboard (Down + Enter) as a fallback."""
     global LAST_COMBO
+    enter(loc)
     if _wd_multi(loc):
         return set_workday_multiselect(page, loc, value, alts)
     alts = list(alts or []) + [x for x in value_variants(value)[1:] if x not in (alts or [])]   # renamed places / shorter forms when the exact row is missing
@@ -734,7 +806,7 @@ def set_combo(page, loc, value: str, alts: list[str] | None = None) -> bool:
             for _ in range(20):
                 page.wait_for_timeout(100)
                 opts = visible_options(page, loc)
-                if opts:
+                if opts or over_budget():
                     break
             if is_input and (not opts or all(re.match(r"^\W*(no (options?|results?|matches)( found)?)\W*$", t, re.I) for _, t in opts)):
                 # typing the whole answer filtered the list to nothing ("No, I am not a protected veteran" is not inside the
@@ -845,11 +917,11 @@ def js_pick(page, loc, wanted: str = "") -> str:
         rows: list[str] = []
         for _ in range(12):
             page.wait_for_timeout(150)
-            rows = [t for t in dict.fromkeys(page.evaluate(_ROWS_JS)) if t and not _NO_ROWS.match(t)]
+            rows = [t for t in dict.fromkeys(scope(page).evaluate(_ROWS_JS)) if t and not _NO_ROWS.match(t)]
             if rows:
                 break
         pick = choose.match_option(wanted, rows, allow_other=CTX_REQUIRED) if rows else ""
-        if not pick or not page.evaluate(_CLICK_ROW_JS, pick):
+        if not pick or not scope(page).evaluate(_CLICK_ROW_JS, pick):
             close_open_lists(page)
             return ""
         page.wait_for_timeout(500)
@@ -1039,7 +1111,7 @@ _FILE_BTN = re.compile(r"select file|upload|browse|attach|choose file|add file|d
 def upload_seen(page, loc, stem: str) -> str:
     """Did the page ACCEPT the file? 'name' = its name is shown, 'kept' = the input still holds it, 'error' = the page says the upload failed, '' = no sign."""
     try:
-        st = page.evaluate("""([stem]) => { const t = (document.body.innerText || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+        st = scope(page).evaluate("""([stem]) => { const t = (document.body.innerText || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
             return { name: !!stem && t.includes(stem), busy: !!document.querySelector('[aria-busy=true],[role=progressbar],.spinner,[class*=uploading i]') }; }""", [stem])
         if st.get("name"):
             return "name"
@@ -1048,7 +1120,9 @@ def upload_seen(page, loc, stem: str) -> str:
     except Exception:  # noqa: BLE001
         pass
     try:
-        if loc.evaluate("e => !!(e.files && e.files.length)"):
+        # short limit: many forms REPLACE the file box once they have the file; waiting for the old box took 15 s x 16 looks and the run was
+        # killed as "silent" with the resume already attached (Dec 22: Databricks)
+        if loc.evaluate("e => !!(e.files && e.files.length)", timeout=700):
             return "kept"
     except Exception:  # noqa: BLE001
         pass
@@ -1059,7 +1133,7 @@ def accept_upload_confirm(page) -> bool:
     """A confirmation the page raises BECAUSE of our upload ("Uploading your CV again will overwrite the prefilled data. Do you wish to proceed?" on
     SuccessFactors; "Replace file?"): answer Yes / OK. Only dialogs that talk about the upload are touched."""
     try:
-        return bool(page.evaluate("""() => {
+        return bool(scope(page).evaluate("""() => {
             const vis = (e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 20 && r.height > 10 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
             for (const d of document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open],[class*=modal i],[class*=dialog i],[class*=popup i]')) {
                 if (!vis(d)) continue; const t = (d.innerText || '').toLowerCase();
@@ -1079,20 +1153,23 @@ def upload(page, loc, path: str) -> bool:
     import os
 
     stem = re.sub(r"[^a-z0-9]+", " ", os.path.splitext(os.path.basename(path))[0].lower()).strip()
+    enter(loc)
+    sc = scope(page)
     for attempt in (0, 1):
         try:
             if attempt == 0:
                 loc.set_input_files(path, timeout=8000)
             else:   # the visible button that opens the chooser (Select File / Upload / Browse), pressed with a real click
-                btn = page.get_by_role("button", name=_FILE_BTN).first
+                btn = sc.get_by_role("button", name=_FILE_BTN).first
                 if not btn.count():
-                    btn = page.get_by_text(_FILE_BTN).first
+                    btn = sc.get_by_text(_FILE_BTN).first
                 with page.expect_file_chooser(timeout=6000) as fc:
                     btn.click(timeout=4000)
                 fc.value.set_files(path)
         except Exception:  # noqa: BLE001
             continue
-        for _ in range(16):   # up to ~6 s: uploads show a spinner, then the name
+        end = _time.time() + 12   # by the clock, not by the number of looks: uploads show a spinner, then the name
+        while _time.time() < end:
             page.wait_for_timeout(400)
             if accept_upload_confirm(page):
                 page.wait_for_timeout(800)
@@ -1100,7 +1177,7 @@ def upload(page, loc, path: str) -> bool:
             if seen in ("name", "kept"):
                 page.wait_for_timeout(500)
                 try:
-                    bad = page.evaluate("() => (document.body.innerText || '').slice(0, 6000)")
+                    bad = sc.evaluate("() => (document.body.innerText || '').slice(0, 6000)")
                     if _UPLOAD_ERR.search(bad or "") and seen != "name":
                         break
                 except Exception:  # noqa: BLE001
@@ -1114,7 +1191,7 @@ def upload(page, loc, path: str) -> bool:
 def apply_answer(page, snap: dict, field: dict[str, Any], ans: dict[str, Any]) -> bool:
     global CTX_REQUIRED, PICKED_FALLBACK
     PICKED_FALLBACK = False
-    start_budget()   # EVERY field starts its own clock (a deadline left over from the previous field made the next one give up at once)
+    start_budget(BUDGET_S)   # EVERY field starts its own clock (a deadline left over from the previous field made the next one give up at once)
     k, value = field["kind"], ans["value"]
     if not value:
         return False

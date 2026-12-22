@@ -12,6 +12,7 @@ import json
 import re
 from typing import Any
 
+from . import person
 from . import brain
 from .answers import FORM_ONLY_LINE, form_only
 
@@ -39,12 +40,12 @@ _CORE = (
     "same field id twice in one plan; Save and Continue / Next / Continue; prefer them over 'Save as Draft'). Do not re-set fields that already hold the right value.\n"
     "- Read the page ERRORS and the HISTORY: fix the cause of an error instead of repeating the same click; never repeat an action that did not change the page.\n"
     "- Facts only: NEVER invent employers, degrees, dates, years of employment, certifications, numbers, links or legal yes/no answers. The job posting's own "
-    "city / company / title are NOT facts about the candidate (never put them into his work history or education). A missing optional fact => leave the field empty. "
+    "city / company / title are NOT facts about the candidate (never put them into their work history or education). A missing optional fact => leave the field empty. "
     "Values already in the form (a saved portal profile, an earlier attempt) can be WRONG: compare every filled value with the facts and correct any that differ. A missing fact => ask. "
     "Identity documents and licences (passport, driving licence, visa, clearance) not in the facts: leave an optional one empty; for a required one use 'ask'. "
     "Marketing: opt-ins for e-mail campaigns, newsletters, job alerts, SMS, talent-community messages are always NO / unticked (the application never needs them). "
     "Gender/diversity: the facts' diversity answers.\n"
-    "- LIST VALUES: choose only a row that MEANS the fact (the same thing written differently: a renamed city Chhatrapati Sambhajinagar = Aurangabad, "
+    "- LIST VALUES: choose only a row that MEANS the fact (the same thing written differently: a renamed city Prayagraj = Allahabad, "
     "Bengaluru = Bangalore; B.E. = Bachelor of Engineering). A row that is merely SIMILAR is wrong (Kerala is not Karnataka, Master's is not Bachelor's, "
     "Indiana is not India). If no row means the fact: a REQUIRED field takes 'Other' / 'Not listed' when the list offers it, otherwise use ask (say what "
     "is missing); an OPTIONAL field stays empty. A list marked 'partial' was not read completely: give the fact's own text, the system searches the list. "
@@ -67,16 +68,16 @@ _BLOCKS = {
         "entries and an 'Add ...' button exists, END the plan with the Add click (the new empty block appears next turn). Never put two entries into one block "
         "or enter an entry twice. Before leaving the page every block must hold an entry. Use your note to track the count.\n"),
     "ratings": (
-        "- SELF-RATINGS / PROFICIENCY (the owner's instruction: present him at his best, this is a job application): any 'rate yourself', skill level, "
-        "proficiency or confidence question gets a confident, favourable answer: on /10 give 8 for his core stack (Python, AI/ML, data, backend, problem solving, "
-        "DSA) and 7 for any other skill on the resume; never below 6 for a skill the resume mentions; on /5 give 4; on level lists pick Advanced for the core "
-        "stack, Intermediate/Proficient otherwise, never Beginner/lowest for a skill he lists. Count project and internship use as experience with a skill. "
+        "- SELF-RATINGS / PROFICIENCY (the candidate's instruction: present them at their best, this is a job application): any 'rate yourself', skill level, "
+        "proficiency or confidence question gets a confident, favourable answer: on /10 give 8 for the MAIN SKILLS in the facts"
+        " and 7 for any other skill on the resume; never below 6 for a skill the resume mentions; on /5 give 4; on level lists pick Advanced for the main "
+        "skills, Intermediate/Proficient otherwise, never Beginner/lowest for a skill they list. Count project and internship use as experience with a skill. "
         "Fill every optional field the facts can answer (links, summary, why-us, strengths, notice period, expected salary) and write free-text answers strong "
-        "and specific from his real projects, internships and skills. Skills neither the resume nor the ALSO USES line mentions stay honest.\n"),
+        "and specific from their real projects, internships and skills. Skills neither the resume nor the ALSO USES line mentions stay honest.\n"),
     "dates": (
-        "- DATES: month/year dropdowns are separate fields (their label says which date). A work entry whose end month equals its start month (the Intern "
-        "entry, 07/2026 to 07/2026) is entered as it is; if the page rejects it (end must be after start, same month not accepted, error on the end date), "
-        "use that entry's end_month_alt / end_year_alt (August 2026) and carry on. Do not retry the rejected value.\n"),
+        "- DATES: month/year dropdowns are separate fields (their label says which date). A work entry whose end month equals its start month (a "
+        "one-month job) is entered as it is; if the page rejects it (end must be after start, same month not accepted, error on the end date), "
+        "use that entry's end_month_alt / end_year_alt, else the next month, and carry on. Do not retry the rejected value.\n"),
     "skills": "- Technology/skill checkboxes: tick only those the resume text mentions or the ALSO USES line lists. 'None of the above' only if nothing applies.\n",
 }
 SYSTEM = _CORE + "\n" + "".join(_BLOCKS.values())   # the full text (tests / tools); calls use build_system(snap)
@@ -137,15 +138,12 @@ def _j(obj: Any) -> str:
 def facts_text(profile: dict[str, Any], limit_resume: int = 3500) -> str:
     p, j = profile.get("personal", {}), profile.get("job_preferences", {})
     edu, exp = profile.get("education") or [], profile.get("experience") or []
-    j = dict(j)
-    for k in ("current_ctc_lpa", "current_fixed_salary", "current_salary"):   # portals reject 0 ("must be greater than 0"): the owner's rule is to enter 1
-        if k in j and str(j[k]).strip() in ("", "0", "0.0", "none", "None", "nil", "NA", "N/A"):
-            j[k] = "1"
+    j = {k: v for k, v in j.items() if str(v).strip() not in ("0", "0.0") or "ctc" not in k}
     lines = [f"Name: {p.get('full_name')} ({p.get('first_name')} {p.get('last_name')}); email {p.get('email')}; phone {p.get('phone_country_code')} {p.get('phone')}; "
              f"address: {p.get('address')}, {p.get('city')}, {p.get('state')}, {p.get('country')} {p.get('pincode')}; DOB {p.get('date_of_birth')}; gender {p.get('gender')}; nationality {p.get('nationality')}",
              f"Links: {_j(profile.get('links') or {})}",
              f"Preferences: {_j(j)}",
-             "SALARY RULE: the candidate is a fresher with no salary, but portals refuse 0. For ANY current / last / ending / fixed / variable salary field enter 1 (never 0, never blank); expected salary comes from Preferences.",
+             person.rules(profile),
              f"Diversity / EEO answers: {_j(profile.get('diversity') or {})}",
              f"Saved answers: {_j(profile.get('custom_answers') or {})}",
              f"EDUCATION ({len(edu)} entries, most recent first): {_j(edu)}",
@@ -201,11 +199,10 @@ def ask_ai(ai, job: dict, profile: dict, mem: dict[str, Any], snap: dict) -> dic
             f"PORTAL MEMORY: facts={json.dumps(mem['facts'], ensure_ascii=False)[:700]}; your notes: {mem.get('notes', '(none)')}\n\n"
             f"FILES: the candidate's resume (PDF) IS available. To attach it use do=upload with the id of the resume/CV file field (any 'Attach resume / Upload CV' control). "
             f"Never ask for the resume or say you are waiting for it.\n"
-            f"DEFAULTS (never use ask for these): 'current company / employer' = his most recent employer in the facts, else 'Fresher'; 'current title' = his most recent "
-            f"role, else 'Fresher'; 'LinkedIn/portfolio' left empty if not in the facts and optional; 'how did you hear' = 'Company website' / 'Job board'; "
-            f"a required free-text with no fact = a short honest line from his real projects. EXPERIENCE fields: a NUMBER of years/months with a tool or in a role he has "
-            f"not worked in professionally = 0 (if the page rejects 0, type 1); a text box asking for his experience = 'Fresher, no full-time experience yet; hands-on with "
-            f"<that skill> through projects and internships, eager to learn on the job'. SALARY: follow the SALARY RULE in the facts (current = 1, expected as in the facts). "
+            f"DEFAULTS (never use ask for these): follow ABOUT THIS PERSON in the facts for salary, notice, level, employer and ratings; "
+            f"'LinkedIn/portfolio' left empty if not in the facts and optional; 'how did you hear' = 'Company website' / 'Job board'; "
+            f"a required free-text with no fact = a short honest line from their real work and projects. EXPERIENCE fields: a NUMBER of years/months with a tool or in a role "
+            f"they have not worked in professionally = 0 (if the page rejects 0, type 1); a text box asking for experience they do not have says so honestly. "
             f"When the page shows an error on a field after your answer, change the value in the direction the error asks (end date equal to start date -> end = one month "
             f"later; value too low -> next higher) instead of repeating it. Use ask for a REQUIRED fact that is not in the facts and is not one of these defaults "
             f"(a government ID, a reference's details, a date or number the facts do not hold): never make one up.\n\n"
@@ -232,6 +229,19 @@ FINAL_BTN = re.compile(r"^(submit( (my )?application)?|send application|finish|c
 # left the form). Used by the planner, the fallback AI, the vision step and the extension's agent (autoapply.NEVER_CLICK / eyes.NEVER).
 INFO_LINK = r"privacy|terms (of|and) (use|service|conditions)|terms ?& ?conditions|cookie|legal notice|\bpolic(y|ies)\b|accommodat|accessibility|equal (employment )?opportunit|\beeo\b|know (more|about)|learn more|read more|\bhelp\b|\bfaq|about us|disclaimer|data protection|gdpr|candidate (data|privacy)|fraud|scam|recruitment fraud|contact us|careers? home|our (culture|values|benefits)|life at "
 BLOCKED = re.compile(r"cancel|back|delete|withdraw|discard|remove|google|facebook|linkedin|apple|sign ?out|log ?out|" + INFO_LINK, re.I)
+
+_DOC_DEMAND_RE = re.compile(r"(read|review|view|open|accept|agree|acknowledge|must|required|please).*(privacy|terms|policy|notice|agreement|statement|cookie)|"
+                            r"(privacy|terms|policy|notice|agreement|statement|cookie).*(read|review|view|open|accept|agree|acknowledge|must|required)", re.I)
+_DOC_BTN_RE = re.compile(r"privacy|terms|policy|notice|agreement|statement|cookie", re.I)
+_DESTRUCTIVE_RE = re.compile(r"cancel|back|delete|withdraw|discard|remove|google|facebook|linkedin|apple|sign ?out|log ?out", re.I)
+
+
+def error_demands_doc(errors: list[str] | None, text: str) -> bool:
+    """True when an active page error explicitly asks to read/open a privacy/terms/notice document."""
+    t = str(text or "").strip()
+    if not t or _DESTRUCTIVE_RE.search(t) or not _DOC_BTN_RE.search(t):
+        return False
+    return any(_DOC_DEMAND_RE.search(str(e or "")) for e in (errors or []))
 
 
 # removing a file / attachment / chip is how a wrong upload or a wrong pick is undone (Dec 4 Experian: the resume landed in "Upload profile image" and the
@@ -404,7 +414,7 @@ def check_plan(plan: dict, snap: dict, supported, feedback: list | None = None, 
                 if feedback is not None:   # tell the AI what CAN be clicked (a chat asking Yes / No while it kept pressing a greyed-out Send: Quest Global, Nov 23)
                     usable = [x["text"][:24] for x in snap.get("buttons", []) if not x.get("disabled") and x.get("text", "").strip() and not BLOCKED.search(x["text"])][:10]
                     feedback.append(f"that button is not clickable now ({(b or {}).get('text', 'unknown id')!r}); clickable buttons: {usable}. If a question is waiting, answer it with one of them")
-            elif BLOCKED.search(b["text"]) and not UNDO_OWN.search(b["text"]):
+            elif BLOCKED.search(b["text"]) and not UNDO_OWN.search(b["text"]) and not error_demands_doc(snap.get("errors"), b["text"]):
                 a["_drop"] = f"'{b['text']}' is not allowed"
             elif REOPEN.search(b["text"].strip()) and _in_form(snap):
                 # Dec 4 (DataArt): the form was open in a pop-up, 4 fields filled, and the AI pressed the job page's "Apply for the job" behind

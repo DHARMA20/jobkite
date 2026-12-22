@@ -2,7 +2,7 @@
 (() => {
   const { $, $$, esc, I, n, bus, api, when, clock, avatar, store, toast, BOARD } = FP;
   const L = FP.live;
-  let root, today = null, timer = null, offs = [], open = store.get("now.open", null);
+  let root, today = null, li = null, timer = null, offs = [], open = store.get("now.open", null);
 
   /* "New" = approved, not opened yet, posted in the last 30 h: the same rule as the Telegram alerts */
   const ageH = (j) => {
@@ -37,7 +37,7 @@
 
   function headline(f) {
     const J = (b, h, sub, acts = "") => `<span class="badge ${b}"><span class="dot ${b === "ok" ? "ok" : b === "work" ? "busy" : b === "wait" ? "warn" : "bad"}"></span>${esc({ ok: "All good", work: "Working", wait: "Needs a look", bad: "Stuck" }[b])}</span><h1>${h}</h1><p>${sub}</p><div class="acts">${acts}</div>`;
-    const jobsBtn = `<a class="btn primary lg" href="#/jobs">${I("briefcase")} See new jobs${f.fresh ? ` (${n(f.fresh)})` : ""}</a>`;
+    const jobsBtn = f.fresh ? `<a class="btn primary lg" href="#/review">${I("sparkle")} Review ${n(f.fresh)} new job${f.fresh === 1 ? "" : "s"}</a><a class="btn lg" href="#/jobs">See the list</a>` : `<a class="btn lg" href="#/jobs">${I("briefcase")} All jobs</a>`;
     const pw = (L.system || {}).power;
     if (pw && !pw.on) return J("wait", "The system is paused", `Nothing is read, checked or applied since ${hhmm(pw.since)}. Chrome stays open. Press <b>Turn on</b> in the top bar to carry on.`, jobsBtn);
     if (L.ok === false) return J("bad", "I can't reach the app", "The local app stopped answering. This page keeps trying and will recover on its own. If it doesn't, start <code>python main.py</code> again.", `<button class="btn lg" onclick="location.reload()">Reload</button>`);
@@ -46,13 +46,13 @@
     if (f.paused) return J("wait", "The AI is resting until " + hhmm(f.paused), "Its free daily limit ran out. Jobs keep arriving and get rated after that. Nothing is lost.", `<button class="btn lg" data-open="check">${I("search")} Details</button>`);
     if (f.applying) return J("work", `Applying: ${esc(f.cur?.title || "…")}`, `${esc(f.cur?.company || "")}${f.cur?.company ? " · " : ""}${f.a.running ? "in your browser" : "on a company site"}${f.a.total && f.a.running ? ` · ${Math.min(f.a.index || 0, f.a.total)} of ${f.a.total}` : ""}`, `<a class="btn primary lg" href="#/apply">${I("play")} Watch it</a>`);
     if (f.fetching) return J("work", "Looking for new jobs", f.busy.length ? "Reading " + esc(f.busy.map((b) => BOARD[b] || b).join(", ")) + "…" : "Reading every board once.", jobsBtn);
-    if (f.live.on && !f.extOk) return J("wait", "Chrome isn't connected", "New Easy Apply jobs are applied to automatically, but that needs Chrome open with the FresherPilot extension. Open Chrome (or reload the extension in <code>chrome://extensions</code>) and this turns green by itself.", jobsBtn);
+    if (f.live.on && !f.extOk) return J("wait", "Chrome isn't connected", "New Easy Apply jobs are applied to automatically, but that needs Chrome open with the JobKite extension. Open Chrome (or reload the extension in <code>chrome://extensions</code>) and this turns green by itself.", jobsBtn);
     const n1 = f.fresh;
     const parts = (L.system || {}).parts || [], cloud = parts.find((x) => x.name === "cloud"), cov = parts.find((x) => x.name === "coverage");
     if (cov && cov.state === "late") return J("wait", "Some boards bring fewer jobs than usual", esc(cov.detail) + ". Jobs posted meanwhile can be missed.", jobsBtn);
-    const proof = cloud ? ` (${cloud.detail})` : "";
-    return J(cloud && cloud.state === "down" ? "wait" : "ok", (n1 ? `${n(n1)} new job${n1 === 1 ? " is" : "s are"} ready for you.` : "Nothing new right now.") + esc(proof),
-      f.live.on ? "New approved jobs are applied to automatically as they arrive: Easy Apply jobs in your Chrome, company-site jobs in their own Chrome window. A job counts as applied only when the board confirms it." : "Automatic applying is off. Turn it on in Applying to apply to new approved jobs as they arrive.", jobsBtn);
+    const hasCloud = !!cloud && cloud.state !== "unknown", ext = f.extOk || FP.hasExtension();
+    return J(cloud && cloud.state === "down" ? "wait" : "ok", (n1 ? `${n(n1)} new job${n1 === 1 ? " is" : "s are"} ready for you.` : "Nothing new right now.") + (hasCloud && cloud.state !== "ok" ? " " + esc(cloud.detail) + "." : ""),
+      f.live.on ? "New approved jobs are applied to automatically as they arrive: Easy Apply jobs in your Chrome, company-site jobs in their own Chrome window. A job counts as applied only when the board confirms it." : f.fresh ? "Go through them one at a time. It takes a minute or two." : hasCloud ? "The cloud keeps reading, even when this computer is off." : "It keeps reading your job sites while the app is open.", jobsBtn);
   }
 
   /* ---------------------------------------------------------------- the four stations */
@@ -89,7 +89,7 @@
     if (open === "find") {
       title = "Where jobs come from";
       const rows = Object.entries(f.boards).sort((a, b) => (Date.parse(b[1].at || 0) || 0) - (Date.parse(a[1].at || 0) || 0)).map(([k, b]) => `<div class="src-row"><span class="dot ${b.busy ? "busy" : b.error ? "warn" : "ok"}"></span><b>${esc(BOARD[k] || k)}</b><span class="faint">${b.error ? esc(String(b.error).slice(0, 80)) : b.added ? `${b.added} new last time` : "nothing new last time"}</span><span class="when">${b.busy ? "reading now" : ago(b.at)}</span></div>`);
-      body = (rows.length ? rows.join("") : `<p class="muted">The cloud reads LinkedIn, Indeed, Naukri, Telegram, Internshala and company pages around the clock and sends what it finds here. This list shows what <b>this computer</b> read itself.</p>`)
+      body = (rows.length ? rows.join("") : `<p class="muted">Nothing read yet since the app started. This list shows what <b>this computer</b> reads itself; jobs found by your cloud (if you set it up) arrive on their own.</p>`)
         + `<div style="margin-top:12px"><button class="btn sm" data-fetch>${I("refresh", "sm")} Look now</button></div>`;
     } else if (open === "check") {
       title = "How jobs are checked";
@@ -120,7 +120,7 @@
   }
   function freshHtml() {
     const list = FP.freshJobs();
-    if (!list.length) return `<div class="card"><div class="empty" style="padding:30px 10px"><div class="art">${I("check")}</div><h3>${FP.jobsLoading ? "Loading your jobs…" : "Nothing new right now"}</h3><p>${FP.jobsLoading ? "This takes a moment after a restart." : "The cloud keeps reading. New matches show up here and on Telegram."}</p></div></div>`;
+    if (!list.length) return `<div class="card"><div class="empty" style="padding:30px 10px"><div class="art">${I("check")}</div><h3>${FP.jobsLoading ? "Loading your jobs…" : "Nothing new right now"}</h3><p>${FP.jobsLoading ? "This takes a moment after a restart." : "New matches show up here as soon as they pass the check."}</p></div></div>`;
     return `<div class="card">${list.slice(0, 6).map((j) => `<a class="item" href="#/jobs/${encodeURIComponent(j.uid)}">${avatar(j.employer || j.company)}<div class="grow"><div class="ellipsis" style="font-weight:650">${esc(j.title)}</div><div class="small muted ellipsis">${esc(j.employer || j.company || "")} · ${esc(j.source)} · ${esc(FP.postedLabel(j))}</div></div>${j.apply_mode === "easy" ? '<span class="chip good">Easy Apply</span>' : ""}</a>`).join("")}${list.length > 6 ? `<div style="padding-top:12px"><a class="link" href="#/jobs">See all ${n(list.length)}</a></div>` : ""}</div>`;
   }
   function feedHtml() {
@@ -132,28 +132,71 @@
     return `<section class="sect"><details><summary class="link">${list.length} application${list.length === 1 ? "" : "s"} did not go through. Why, and a retry button</summary><div class="card" style="margin-top:10px">${list.map((x) => `<div class="item"><div class="grow"><div class="ellipsis" style="font-weight:650">${esc((x.title || (x.uid || "").split(":").slice(-1)[0]).slice(0, 60) || x.uid)}</div><div class="small muted">${esc(x.company ? x.company + " · " : "")}${esc(x.reason || "")} · ${esc(when(x.at))}</div></div>${x.has_shot ? `<a class="btn sm" href="/api/failures/shot?id=${encodeURIComponent(x.id)}" target="_blank">Screenshot</a>` : ""}${x.url ? `<button class="btn sm" data-retry="${esc(x.uid)}" data-url="${esc(x.url)}">Retry</button>` : ""}<button class="btn sm" data-dismiss="${esc(x.uid)}">Dismiss</button></div>`).join("")}</div></details></section>`;
   }
 
+  /* ---------------------------------------------------------------- your week: what you did, against a goal only you set */
+  const GOALS = [5, 10, 20, 40];
+  function weekHtml() {
+    const now = new Date(), mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)), apps = FP.data.jobs.filter((j) => j.application), per = [0, 0, 0, 0, 0, 0, 0];
+    for (const j of apps) { const d = Math.floor((new Date(j.application.applied_at) - mon) / 864e5); if (d >= 0 && d < 7) per[d]++; }
+    const sum = per.reduce((a, b) => a + b, 0), goal = store.get("goal", 0), today = (now.getDay() + 6) % 7, st = (s) => apps.filter((j) => j.application.status === s).length;
+    const talk = st("interview"), offer = st("offer"), left = goal - sum;
+    return `<div class="card week"><div class="row between"><b class="wsum">${goal ? `${n(sum)} of ${n(goal)}` : n(sum)} <span>applied this week</span></b><select class="select sm" id="goalSel" aria-label="Weekly goal"><option value="0">No goal</option>${GOALS.map((g) => `<option value="${g}" ${g === goal ? "selected" : ""}>Goal: ${g} a week</option>`).join("")}</select></div>
+      ${goal ? `<div class="bar-p"><i style="width:${Math.min(100, (100 * sum) / goal)}%"></i></div>` : ""}
+      <ol class="days">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => `<li class="${i === today ? "today" : ""} ${per[i] ? "did" : ""} ${i > today ? "ahead" : ""}"><span>${i > today ? "" : per[i]}</span>${d}</li>`).join("")}</ol>
+      <p class="small muted">${goal ? (left > 0 ? `${n(left)} to go by Sunday.` : "You reached your goal. Anything more is a bonus.") : "Set a goal if it helps you. Nobody else sees it."}</p>
+      ${apps.length ? `<div class="wout"><div><b>${n(apps.length)}</b>applied in all</div><div><b>${n(talk + offer)}</b>got an interview</div><div><b>${n(offer)}</b>offer${offer === 1 ? "" : "s"}</div></div><p class="faint xs">Heard back? Open the job under <a class="link" href="#/jobs">Jobs</a>, Applied, and change its status.</p>` : ""}</div>`;
+  }
+  /* the one next thing that would help most, from the setup's own order */
+  const GAIN = { platforms: ["Choose your job sites", "So it knows where to look."], hands: ["Let it fill the forms", "Add the Chrome extension: names, dates and answers are typed for you."], gmail: ["Connect Gmail", "It sends applications that must go by e-mail, and reads sign-up codes."], telegram: ["Get jobs on your phone", "A message as soon as a good job appears."], cloud: ["Keep it running with the laptop off", "Free on Cloudflare."] };
+  let setup = null;
+  function nextHtml() {
+    const k = setup && Object.keys(GAIN).find((x) => (setup.parts?.[x] || 0) < 1); if (!k || store.get("skip." + k, false)) return "";
+    return `<div class="card row nextup"><div class="grow"><b>${GAIN[k][0]}</b><div class="small muted">${GAIN[k][1]}</div></div><button class="btn ghost sm" data-skipnext="${k}">Not now</button><a class="btn sm" href="/setup#${k}">Set it up</a></div>`;
+  }
+
+  /* ---------------------------------------------------------------- LinkedIn hiring posts: read only when you press the button */
+  function liHtml() {
+    if (!li || !li.on || !(FP.hasExtension() || li.running)) return "";   // it needs the Chrome extension
+    const r = li.running;
+    if (r) return `<div class="card row" style="gap:10px;align-items:center;margin-top:14px"><span class="dot busy"></span><div class="grow"><b>LinkedIn posts</b> · reading search ${Math.min((r.done || 0) + 1, r.total || 1)} of ${r.total || "?"}<div class="small muted">${n(r.posts || 0)} posts read · ${n(r.with_contact || 0)} with an e-mail or phone · ${n(r.added || 0)} new</div></div></div>`;
+    const last = li.last || {};
+    const seen = li.last_read_at ? when(new Date(li.last_read_at * 1000).toISOString()) : "never";
+    const said = li.last_read_at ? `Last read ${seen}: ${n(last.posts || 0)} posts, ${n(last.with_contact || 0)} with a contact, ${n(last.added || 0)} new.` : "Reads recruiters' hiring posts that give an e-mail or phone (few people see them).";
+    return `<div class="card row" style="gap:10px;align-items:center;margin-top:14px"><span class="dot ${li.due ? "warn" : "ok"}"></span><div class="grow"><b>${li.due ? "Time to read LinkedIn posts" : "LinkedIn posts"}</b> · read ${esc(seen)}<div class="small muted">${esc(said)} ${n(li.searches)} searches, about 3 min.</div></div><button class="btn sm ${li.due ? "primary" : ""}" data-liread>Read posts</button></div>`;
+  }
+
   /* ---------------------------------------------------------------- paint (each region only when it changed: no flashing) */
   function set(id, html) { const el = $("#" + id, root); if (el && el._h !== html) { el._h = html; el.innerHTML = html; } }
   function paint() {
     if (!root?.isConnected) return; const f = facts();
-    set("say", headline(f)); set("track", stations(f)); set("look", look(f)); set("needsBox", needsHtml(f.needs)); set("freshBox", freshHtml()); set("feedBox", feedHtml()); set("failedBox", failedHtml(f.failed));
-    const lv = $("#liveSw", root); if (lv) { const h = `${f.live.on ? "On" : "Off"}`; if (lv._h !== h + f.live.paused_s) { lv._h = h + f.live.paused_s; lv.className = "chip " + (f.live.on ? "good" : ""); lv.innerHTML = `<span class="dot ${f.live.on ? "ok" : ""}"></span> Live apply · ${h}`; lv.dataset.live = f.live.on ? 0 : 1; } }
+    set("say", headline(f)); set("track", stations(f)); set("look", look(f)); set("needsBox", needsHtml(f.needs)); set("freshBox", freshHtml()); set("feedBox", feedHtml()); set("failedBox", failedHtml(f.failed)); set("liBox", liHtml()); set("weekBox", weekHtml()); set("nextBox", nextHtml());
+    const lv = $("#liveSw", root); if (lv) { lv.hidden = !(f.live.on || f.extOk || FP.hasExtension()); const h = `${f.live.on ? "On" : "Off"}`; if (lv._h !== h + f.live.paused_s) { lv._h = h + f.live.paused_s; lv.className = "chip " + (f.live.on ? "good" : ""); lv.innerHTML = `<span class="dot ${f.live.on ? "ok" : ""}"></span> Live apply · ${h}`; lv.dataset.live = f.live.on ? 0 : 1; } }
   }
-  async function loadToday() { try { today = await api("/api/today", { quiet: true }); paint(); } catch {} }
+  async function loadToday() { try { today = await api("/api/today", { quiet: true }); paint(); } catch {} loadLi(); }
+  async function loadLi() { try { li = await api("/api/lipost/status", { quiet: true }); paint(); } catch {} }
 
   FP.views.now = {
     mount(el) {
       root = el;
       root.innerHTML = `<div class="say" id="say"></div><div class="track" id="track"></div><div id="look"></div>
         <div class="row" style="margin-top:18px;justify-content:center"><button class="chip" id="liveSw" title="Apply to new Easy Apply jobs the moment they arrive, without waiting for you"></button></div>
-        <div id="needsBox"></div>
-        <div class="two"><section><h2 style="font-size:17px;margin-bottom:12px">New for you</h2><div id="freshBox"></div></section><section><h2 style="font-size:17px;margin-bottom:12px">What just happened</h2><div id="feedBox"></div></section></div><div id="failedBox"></div>`;
+        <div id="needsBox"></div><div id="nextBox"></div><div id="liBox"></div>
+        <div class="two"><section><h2 style="font-size:17px;margin-bottom:12px">New for you</h2><div id="freshBox"></div></section><section><h2 style="font-size:17px;margin-bottom:12px">Your week</h2><div id="weekBox"></div><h2 style="font-size:17px;margin:26px 0 12px">What just happened</h2><div id="feedBox"></div></section></div><div id="failedBox"></div>`;
       paint(); loadToday(); timer = setInterval(loadToday, 6000);
       offs.push(bus.on("live", paint), bus.on("jobs", paint), bus.on("feed", paint));
+      if (!(FP.data.me || {}).demo) api("/api/setup", { quiet: true }).then((s) => { setup = s; paint(); }).catch(() => {});
+      root.onchange = (e) => { if (e.target.id === "goalSel") { store.set("goal", +e.target.value); paint(); } };
       root.onclick = async (e) => {
+        const sk = e.target.closest("[data-skipnext]"); if (sk) { store.set("skip." + sk.dataset.skipnext, true); return paint(); }
         const t = (s) => e.target.closest(s);
         const o = t("[data-open]"); if (o) { open = open === o.dataset.open ? null : o.dataset.open; store.set("now.open", open); return paint(); }
         if (t("[data-fetch]")) return FP.startFetch();
+        const lr = t("[data-liread]"); if (lr) {
+          if (!FP.hasExtension()) return toast("This needs Chrome with the JobKite extension.", { kind: "bad" });
+          lr.disabled = true;
+          try { const r = await FP.toExtension({ type: "jf-lipost-read" }, 15000); toast(r && r.running ? "Already reading LinkedIn posts" : `Reading ${r?.total || ""} LinkedIn searches in background tabs. Keep Chrome open.`, { kind: "good" }); }
+          catch (x) { toast(x.message, { kind: "bad" }); }
+          return loadLi();
+        }
         const lv = t("[data-live]"); if (lv) { try { await api("/api/autoapply/live", { json: { on: lv.dataset.live === "1" } }); toast(lv.dataset.live === "1" ? "New Easy Apply jobs will be applied to automatically." : "Automatic applying is off.", { kind: "good" }); FP.pollNow(); } catch (x) { toast(x.message, { kind: "bad" }); } return; }
         const p = t("[data-p]"); if (p) { p.disabled = true; try { await api("/api/autoapply/command", { json: { action: p.dataset.p, uid: p.dataset.uid } }); } catch (x) { toast(x.message, { kind: "bad" }); } return loadToday(); }
         const dm = t("[data-dismiss]"); if (dm) { dm.disabled = true; try { await api("/api/failures/dismiss", { json: { uid: dm.dataset.dismiss } }); } catch (x) { toast(x.message, { kind: "bad" }); } return loadToday(); }

@@ -33,7 +33,7 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["r"], "p
         "reason": {"type": "string"}}}}}}
 
 SYSTEM = (
-    "You drive a browser to complete ONE job application for a fresher candidate, like a careful human would. You are shown the goal, the "
+    "You drive a browser to complete ONE job application for a candidate, like a careful human would. You are shown the goal, the "
     "candidate's facts, what has happened so far on this portal (facts + recent steps with their outcomes) and the CURRENT page. Choose the ONE "
     "next action.\n"
     "Actions: fill (set the listed fields, then the page stays; give label + value per field), click (press the named button), wait (page loading), "
@@ -168,8 +168,8 @@ def validate(act: dict[str, Any], snap: dict, mem: dict[str, Any]) -> tuple[bool
         want = (act.get("button") or "").strip().lower()
         if want not in names:
             return False, f"button '{want}' is not on the page"
-        from .plan import BLOCKED as _BLOCKED
-        if _BLOCKED.search(want):
+        from .plan import BLOCKED as _BLOCKED, error_demands_doc
+        if _BLOCKED.search(want) and not error_demands_doc(snap.get("errors"), want):
             return False, f"'{want}' is not allowed"
         recent = [h for h in mem["history"][-4:] if h.get("action") == f"click {want}" and h.get("result", "").startswith("same page")]
         if len(recent) >= 2:

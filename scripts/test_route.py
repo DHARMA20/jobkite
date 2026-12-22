@@ -1,4 +1,4 @@
-"""Tests for fresherpilot/apply/route.py: `python -m scripts.test_route` (exit 1 on failure).
+"""Tests for jobkite/apply/route.py: `python -m scripts.test_route` (exit 1 on failure).
 Part 1 = hand-written cases. Part 2 = back-test on the real job cache: hide each job's own `apply_mode`, ask the
 classifier, compare (jobs whose board said easy/site are the ground truth)."""
 from __future__ import annotations
@@ -7,7 +7,7 @@ import collections
 import json
 import sys
 
-from fresherpilot.apply import route
+from jobkite.apply import route
 
 CASES = [
     # (job, expected class, expected ats)
@@ -44,7 +44,7 @@ def unit() -> int:
     # the host helper and the landing hand-over
     assert route.host_of("https://www.Example.com/a?b=1") == "example.com"
     assert route.host_of("") == "" and route.host_of("not a url ::") == ""
-    assert route.normalize_url("https://x.com/job/1?utm_source=fresherpilot&fp_job=abc") == "https://x.com/job/1"
+    assert route.normalize_url("https://x.com/job/1?utm_source=jobkite&fp_job=abc") == "https://x.com/job/1"
     assert route.normalize_url("https://x.com/job?id=7&utm_medium=app") == "https://x.com/job?id=7"
     assert route.reclassify_after_landing({}, "https://acme.wd1.myworkdayjobs.com/x")["ats"] == "workday"
     assert route.reclassify_after_landing({}, "https://www.linkedin.com/jobs/view/1") is None
@@ -73,7 +73,7 @@ def unit() -> int:
 
 
 def backtest() -> int:
-    from fresherpilot.core import users
+    from jobkite.core import users
 
     try:
         jobs = json.loads(users.path("jobs_cache.json").read_text(encoding="utf-8"))

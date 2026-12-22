@@ -63,6 +63,9 @@ def classify(s: dict) -> str:
 
     if re.search(r"(user ?name (cannot|can'?t|can not) be used|user ?name (is )?(already )?(taken|in use|not available|exists)|already (an )?account|account (already )?exists|already registered|already have an account (with|for) (this|that) e-?mail|e-?mail (is )?already (in use|registered|exists)|this e-?mail (address )?is (not available|unavailable|taken))", low) and not any(f["kind"] == "password" for f in fields):
         return "account_exists"
+    # a sign-up form that ANSWERS "User is already registered!" (Infosys, Dec 22): its password boxes are still there, the error is what counts
+    if pw and any(re.search(r"already (been )?(registered|exists?|in use|taken)|account (already )?exists|already ha(s|ve) an account", e, re.I) for e in s.get("errors") or []):
+        return "account_exists"
     # one-time code: a single short input labelled like a code, or autocomplete=one-time-code, or several single-digit boxes
     boxes = [f for f in fillable if f["kind"] in ("text", "number", "code", "tel")]
     # Micron puts autocomplete="one-time-code" on EVERY text box of its 34-field form (to stop autofill): trust it only on a small page

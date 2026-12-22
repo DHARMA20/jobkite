@@ -16,11 +16,11 @@ import json
 import re
 import sys
 
-from fresherpilot.core import users
+from jobkite.core import users
 
 users.local_token()
-from fresherpilot.jobs import jd  # noqa: E402
-from fresherpilot.jobs import llm_filter as L  # noqa: E402
+from jobkite.jobs import jd  # noqa: E402
+from jobkite.jobs import llm_filter as L  # noqa: E402
 
 
 def norm(s: str) -> str:
@@ -28,7 +28,7 @@ def norm(s: str) -> str:
 
 
 def load() -> list[dict]:
-    from fresherpilot.server import _normalize_job
+    from jobkite.server import _normalize_job
 
     raw = json.loads(users.path("jobs_cache.json").read_text(encoding="utf-8"))
     raw = raw if isinstance(raw, list) else raw.get("jobs", raw)

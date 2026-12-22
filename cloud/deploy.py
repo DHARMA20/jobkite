@@ -1,4 +1,4 @@
-"""Deploy FresherPilot Cloud (job alerts that keep running while the laptop is off) to Cloudflare Workers.
+"""Deploy JobKite Cloud (job alerts that keep running while the laptop is off) to Cloudflare Workers.
 
     python cloud/deploy.py            # build config from your settings, deploy, connect the Telegram bot
     python cloud/deploy.py --config   # only rebuild cloud/src/config.json (after changing settings) + deploy
@@ -25,9 +25,9 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 import main  # noqa: E402,F401 — loads .env and the app
-from fresherpilot.core import search_config as cfg  # noqa: E402
-from fresherpilot.core import users  # noqa: E402
-from fresherpilot.jobs import apify_jobs, ats_jobs, free_boards, live_poller, llm_filter, visited  # noqa: E402
+from jobkite.core import search_config as cfg  # noqa: E402
+from jobkite.core import users  # noqa: E402
+from jobkite.jobs import apify_jobs, ats_jobs, brief, free_boards, live_poller, llm_filter, visited  # noqa: E402
 
 NPX = "npx.cmd" if os.name == "nt" else "npx"
 
@@ -44,28 +44,19 @@ def wrangler(*args: str, input_text: str | None = None, check: bool = True) -> s
 def build_config() -> dict:
     p = users.prefs()
     naukri_input = apify_jobs._input_for("naukri", cfg.NAUKRI)
-    naukri_input["experience"] = "0"
-    naukri_input.pop("departmentIds", None)  # ignored by the actor; roleCategory per group instead
-    groups = [{"name": g, "terms": t, "category": c} for g, t, c in cfg.naukri_groups(list(naukri_input.get("searchQueries") or []))]
+    b = brief.get()
+    naukri_input["experience"] = brief.naukri_years(b)[0]
+    groups = [{"name": g, "terms": t, "category": c} for g, t, c in cfg.naukri_groups(p)]
     return {
-        "telegram_channels": p.get("telegram_channels") or [],
-        "li_searches": [list(s) for s in live_poller._li_searches()],
-        "li_companies": [list(c) for c in cfg.TARGET_COMPANIES_LI],
+        "telegram_channels": (p.get("telegram_channels") or []) if users.board_on("telegram") else [],
+        "passout_year": llm_filter.passout_year(),
+        "li_searches": [list(s) for s in live_poller._li_searches()] if users.board_on("linkedin") else [],
+        "brief": brief.cloud(b),
+        "li_types": brief.linkedin_types(b),
+        "li_companies": [list(c) for c in p.get("linkedin_company_ids") or []],
         "places": live_poller._places(),
-        "reject_from_years": float(p.get("reject_from_years", 1)),
-        "stretch_jobs": bool(p.get("stretch_jobs")),
-        "skilled_freshers": p.get("skilled_freshers", True) is not False,
         "blocked_companies": [str(x) for x in (p.get("blocked_companies") or []) if str(x).strip()],
-        "title_exclude": cfg.TITLE_EXCLUDE,
-        "title_exclude_soft": cfg.TITLE_EXCLUDE_SOFT,
-        "title_soft_skip": cfg.TITLE_SOFT_SKIP,
-        "title_architect": cfg.TITLE_ARCHITECT,
-        "title_years": cfg.TITLE_YEARS,
-        "title_years_min": cfg.TITLE_YEARS_MIN,
-        "title_level": cfg.TITLE_LEVEL,
-        "off_stack": p.get("off_stack") or [],
-        "on_stack_words": p.get("on_stack_words") or [],
-        "facts_prompt": llm_filter.SYSTEM_PROMPT,
+        "facts_prompt": llm_filter.facts_prompt(),
         "facts_schema": llm_filter.SCHEMA,
         "jd_chars": llm_filter.JD_CHARS,
         "rest_prompt": llm_filter.REST_PROMPT,
@@ -73,40 +64,37 @@ def build_config() -> dict:
         "confirm_prompt": llm_filter.CONFIRM_PROMPT,
         "confirm_schema": llm_filter.CONFIRM_SCHEMA,
         "fit_prompt": llm_filter._fit_prompt(),
-        "title_prompt": llm_filter._title_prompt(),
-        "title_schema": llm_filter.TITLE_SCHEMA,
-        "title_why": llm_filter._WHY,
+        "title_prompt": brief.title_prompt(b),
+        "title_schema": llm_filter.title_schema(),
+        "title_why": brief.WHY,
         "fit_schema": llm_filter.FIT_SCHEMA,
-        "second_look": llm_filter._SECOND_LOOK,
+        "second_look": brief.SECOND_LOOK,
         "models": llm_filter.MODELS,
-        "career_pages": [list(c) for c in cfg.CAREER_PAGES],
+        "career_pages": [list(c) for c in cfg.CAREER_PAGES] if users.board_on("careers") else [],
         "india_regex": ats_jobs.INDIA.pattern,
-        "naukri": {"actor": cfg.NAUKRI["actor"], "input": naukri_input, "groups": groups},
-        "naukri_not_tech": apify_jobs._NAUKRI_NOT_TECH.pattern,
+        "naukri": {"actor": cfg.NAUKRI["actor"], "input": naukri_input, "groups": groups if users.board_on("naukri") else []},
         "indeed": {"actor": cfg.INDEED["actor"], "input": indeed_input()},
         "linkedin_apify": {"actor": cfg.LINKEDIN["actor"], "input": linkedin_input(),
                            "keywords": " OR ".join(f'"{t}"' for t in p.get("linkedin_titles") or []),
-                           "places": live_poller._places()},
-        "internshala_queries": p.get("internshala_queries") or [],
-        "wellfound_pages": wellfound_pages(p),
+                           "places": live_poller._places() if users.board_on("linkedin") else []},
+        "internshala_queries": (p.get("internshala_queries") or []) if users.board_on("internshala") else [],
+        "wellfound_pages": wellfound_pages(p) if users.board_on("wellfound") else [],
+        "indeed_on": users.board_on("indeed"),
         "tg_promo": free_boards._PROMO.pattern,
         "tg_jobword": free_boards._JOBWORD.pattern,
         "tg_ad_link": free_boards._AD_LINK.pattern,
         "tg_skip_link": free_boards._SKIP_LINK.pattern,
+        "blog_feeds": free_boards.blog_feeds(p.get("telegram_channels") or []) if users.board_on("telegram") else [],
         "blog_hosts": list(free_boards._BLOG_HOSTS),
         "shorteners": list(free_boards._SHORTENERS),
         "company_noise": sorted(visited._COMPANY_NOISE),
         "no_company": sorted(visited._NO_COMPANY),
         "title_noise": sorted(visited._TITLE_NOISE),
         "catchup_days": cfg.CATCHUP_DAYS,
-        "city_words": sorted({w for c in apify_jobs._locations()[0] for w in cfg.CITY_ALIASES.get(c.lower(), [c.lower()])}),
-        "accept_words": sorted({w for c in p.get("accept_cities") or [] for w in cfg.CITY_ALIASES.get(c.lower(), [c.lower()])}),
         "far_min_lpa": float(p.get("far_min_lpa") or 0),
         "state_only_regex": apify_jobs._STATE_ONLY.pattern, "vague_regex": apify_jobs._VAGUE.pattern, "wfh_regex": apify_jobs._WFH.pattern,
         "pay_lpa_regex": apify_jobs._PAY_LPA.pattern, "pay_rs_regex": apify_jobs._PAY_RS.pattern,
-        "priority_companies": cfg.PRIORITY_COMPANIES, "priority_title": cfg.PRIORITY_TITLE,
-        "remote_ok": apify_jobs._locations()[1],
-        "remote_regex": apify_jobs._REMOTE.pattern,
+        "priority_companies": p.get("priority_companies") or [], "priority_title": p.get("priority_title") or "",
         "foreign_regex": apify_jobs._FOREIGN.pattern,
         "nationwide_regex": apify_jobs._NATIONWIDE.pattern,
         "posted_within_days": cfg.POSTED_WITHIN_DAYS,
@@ -133,19 +121,19 @@ def linkedin_input() -> dict:
 def wellfound_pages(p: dict) -> list[str]:
     places = live_poller._places()
     return [f"/role/r/{free_boards._wf_slug(r)}" if pl == "Remote" else f"/role/l/{free_boards._wf_slug(r)}/{free_boards._wf_slug(pl)}"
-            for r in dict.fromkeys(list(p.get("linkedin_titles") or []) + list(cfg.WELLFOUND_EXTRA_ROLES)) for pl in places]
+            for r in dict.fromkeys(list(p.get("linkedin_titles") or []) + list(p.get("wellfound_roles") or [])) for pl in places]
 
 
-def ensure_database() -> str:
+def ensure_database(name: str) -> str:
     out = wrangler("d1", "list", "--json")
     try:
         dbs = json.loads(out[out.index("["):])
     except ValueError:
         dbs = []
-    db = next((d for d in dbs if d.get("name") == "fresherpilot"), None)
+    db = next((d for d in dbs if d.get("name") == name), None)
     if db:
         return db["uuid"]
-    out = wrangler("d1", "create", "fresherpilot")
+    out = wrangler("d1", "create", name)
     m = re.search(r'database_id\s*=\s*"([0-9a-f-]{36})"', out) or re.search(r'"database_id":\s*"([0-9a-f-]{36})"', out)
     if not m:
         raise SystemExit("Couldn't read the new database id:\n" + out[-1500:])
@@ -154,8 +142,8 @@ def ensure_database() -> str:
 
 def seed_sql() -> str:
     """Every job the laptop already has: never read again, never alerted again by the cloud."""
-    from fresherpilot.jobs.apify_jobs import load_cache
-    from fresherpilot.server import _normalized_jobs
+    from jobkite.jobs.apify_jobs import load_cache
+    from jobkite.server import _normalized_jobs
 
     jobs = _normalized_jobs(load_cache())
     seen = {visited.uid(j) for j in jobs}
@@ -199,21 +187,30 @@ def env_set(name: str, value: str) -> None:
 
 def main_() -> None:
     users.set_current(users.owner_id())
+    try:   # unlock keys saved in the app: without this only the ones in .env are seen
+        users.session_user(users.local_token())
+    except Exception:  # noqa: BLE001
+        pass
     only_config = "--config" in sys.argv
-    print("1/6 Building the cloud settings from your FresherPilot settings")
+    print("1/6 Building the cloud settings from your JobKite settings")
     (CLOUD / "src" / "config.json").write_text(json.dumps(build_config(), indent=1, ensure_ascii=False), encoding="utf-8")
+
+    toml_file = CLOUD / "wrangler.toml"   # yours (it holds your database id): made from the example, never committed
+    if not toml_file.exists():
+        toml_file.write_text((CLOUD / "wrangler.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    db_name = re.search(r'database_name = "([^"]+)"', toml_file.read_text(encoding="utf-8")).group(1)
 
     if not only_config:
         print("2/6 Database (Cloudflare D1)")
-        db_id = ensure_database()
+        db_id = ensure_database(db_name)
         toml = (CLOUD / "wrangler.toml").read_text(encoding="utf-8")
         (CLOUD / "wrangler.toml").write_text(re.sub(r'database_id = ".*"', f'database_id = "{db_id}"', toml), encoding="utf-8")
-        wrangler("d1", "execute", "fresherpilot", "--remote", "--yes", "--file", "schema.sql")
+        wrangler("d1", "execute", db_name, "--remote", "--yes", "--file", "schema.sql")
         with tempfile.NamedTemporaryFile("w", suffix=".sql", delete=False, encoding="utf-8") as f:
             f.write(seed_sql())
             seed = f.name
         try:
-            wrangler("d1", "execute", "fresherpilot", "--remote", "--yes", "--file", seed)
+            wrangler("d1", "execute", db_name, "--remote", "--yes", "--file", seed)
         finally:
             os.unlink(seed)
 
@@ -230,14 +227,16 @@ def main_() -> None:
     if not only_config:
         print("4/6 Storing your keys as encrypted Worker secrets")
         groq_all = [k.strip() for k in re.split(r"[,\s]+", users.key("GROQ_API_KEY") or "") if k.strip()]
-        from fresherpilot.jobs.llm_filter import laptop_key_numbers
+        from jobkite.jobs.llm_filter import laptop_key_numbers
 
         mine = laptop_key_numbers(len(groq_all))   # FP_GROQ_LAPTOP_KEYS: those keys are the laptop's (applying); the cloud gets the others
         cloud_keys = [k for i, k in enumerate(groq_all, 1) if i not in mine] or groq_all
         values = {"GROQ_KEYS": ",".join(cloud_keys), "TELEGRAM_BOT_TOKEN": token, "TELEGRAM_CHAT_ID": chat,
                   "APIFY_TOKEN": users.key("APIFY_API_KEY"), "CLOUD_SECRET": secret,
                   "NVIDIA_KEYS": users.key("NVIDIA_API_KEY")}  # AI fallback after Groq (optional)
-        missing = [k for k, v in values.items() if not v and k not in ("APIFY_TOKEN", "NVIDIA_KEYS")]
+        missing = [k for k, v in values.items() if not v and k not in ("APIFY_TOKEN", "NVIDIA_KEYS", "GROQ_KEYS")]
+        if not values["GROQ_KEYS"] and not values["NVIDIA_KEYS"]:
+            missing.append("an online AI key (Groq or NVIDIA; the cloud cannot use an AI on your computer)")
         if missing:
             raise SystemExit(f"Missing: {', '.join(missing)} (add them in Settings first)")
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
@@ -271,7 +270,7 @@ def main_() -> None:
         pass
     # No heartbeat here any more: a plain heartbeat means "an always-on laptop is reading" and paused the cloud's
     # readers for 15 min after every deploy (Nov 5). Only an always-on laptop app (cfg.LIVE_AUTO) sends one.
-    print(f"\nDone. FresherPilot Cloud: {url}\nDashboard: {url}/app (set its password once: "
+    print(f"\nDone. JobKite Cloud: {url}\nDashboard: {url}/app (set its password once: "
           "cd cloud && npx wrangler secret put DASH_PASSWORD)")
 
 

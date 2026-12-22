@@ -5,7 +5,7 @@ refilled from .env; other users re-enter theirs in Settings after signing in.
 """
 import getpass
 
-from fresherpilot.core import users
+from jobkite.core import users
 
 
 def main() -> None:

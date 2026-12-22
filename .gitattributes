@@ -1,0 +1,7 @@
+* text=auto
+# Windows scripts need Windows line endings, also in GitHub's ZIP
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh text eol=lf
+*.ttf binary
+*.png binary

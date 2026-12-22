@@ -40,13 +40,13 @@ def t_matcher() -> None:
              ("Karnataka", ["KA", "MH"], "KA"), ("Bengaluru", ["Bangalore", "Mumbai"], "Bangalore")]
     for v, opts, want in found:
         check(f"find {v!r} -> {want!r}", m(v, opts), want)
-    from fresherpilot.apply.applicant import match_option as m2
+    from jobkite.apply.applicant import match_option as m2
 
     check("extension answers use the same matcher", m2("Male", ["Female", "Prefer not to say"]), "")
 
 
 def t_bank() -> None:
-    from fresherpilot.apply import answerbank as a
+    from jobkite.apply import answerbank as a
 
     prof = {"personal": {"phone": "9999999999", "email": "me@x.com", "first_name": "R", "full_name": "R K"}, "links": {}, "job_preferences": {}}
     for label in ("Reference's phone number", "Father's name", "Emergency contact email", "Manager's name", "Referee mobile"):
@@ -58,7 +58,7 @@ def t_bank() -> None:
 
 
 def t_verify() -> None:
-    from fresherpilot.apply import verify as v
+    from jobkite.apply import verify as v
 
     att = {"submitted": True, "clicks": 3, "clicked_apply": True, "filled": True}
     naukri_ok = {"url": "https://www.naukri.com/myapply/saveApply?x=1", "title": "Apply Confirmation", "text": 'Applied to "AI Engineer"', "full_text": "", "items": []}
@@ -93,7 +93,7 @@ def t_verify() -> None:
 
 
 def t_gate() -> None:
-    from fresherpilot.apply import attempts, autoapply
+    from jobkite.apply import attempts, autoapply
 
     real_get = attempts.get
     attempts.get = lambda uid: {}   # no ledger file needed
@@ -137,7 +137,7 @@ def t_entry_and_plan() -> None:
 
 def t_unknown_tech() -> None:
     """Experience questions about tools NOT in the owner's file get the honest No / 0; any tool he has goes to the AI (Nov 26)."""
-    from fresherpilot.apply import applicant as a
+    from jobkite.apply import applicant as a
 
     p = a.load_profile()
     cases = [("Experience in Selenium and Java ??", "text", [], "No"), ("Years of experience in Java", "text", [], "0"),
@@ -157,6 +157,16 @@ def t_unknown_tech() -> None:
     check("JD keywords: React is not 'not in the resume'", "react" in a._jd_keywords("We need React, TypeScript and Kubernetes")[1], False)
     for lab, typ, opts, want in cases:
         check(f"unknown tech: {lab!r}", a._unknown_tech_answer({"label": lab, "type": typ, "options": opts}, p), want)
+
+
+def test_production_rules() -> None:
+    from jobkite.core import users
+
+    FAILS.clear()
+    users.local_token()
+    for t in (t_matcher, t_bank, t_verify, t_gate, t_entry_and_plan, t_unknown_tech):
+        t()
+    assert not FAILS, FAILS
 
 
 if __name__ == "__main__":

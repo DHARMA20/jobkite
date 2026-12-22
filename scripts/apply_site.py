@@ -39,7 +39,7 @@ def _user_dir() -> Path:
 
 def local_ai(system: str, user: str, schema: dict):
     """The app's own AI keys (.env GROQ_API_KEY.. / NVIDIA_API_KEY..) instead of the Worker's."""
-    from fresherpilot.jobs import llm_filter
+    from jobkite.jobs import llm_filter
 
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     # Speed (owner, Nov 20: "very slowly"): the 20b model answers a page plan in ~2-4 s, the 120b in ~10-15 s. 20b first; the strong model
@@ -90,6 +90,84 @@ def _free_profile(profile: Path) -> bool:
         except OSError:
             pass
     return freed
+
+
+def _find_chrome() -> str:
+    """Locate system Google Chrome for the isolated runner profile (never touches the user's personal profile)."""
+    import shutil
+
+    candidates = []
+    if sys.platform == "win32":
+        for env_var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            base = os.environ.get(env_var)
+            if base:
+                candidates.append(Path(base) / "Google" / "Chrome" / "Application" / "chrome.exe")
+    elif sys.platform == "darwin":
+        candidates.append(Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))
+    for cand in candidates:
+        if cand.exists():
+            return str(cand)
+    for name in ("google-chrome", "chromium", "chromium-browser", "chrome"):
+        hit = shutil.which(name)
+        if hit:
+            return hit
+    return ""
+
+
+def _cdp_ready(port: int) -> bool:
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=0.6) as resp:
+            return resp.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _ensure_cdp_browser(profile: Path, port: int = 9223) -> bool:
+    """Ensure a single isolated Chrome instance is running on `profile` with loopback-only CDP."""
+    if _cdp_ready(port):
+        return True
+    exe = _find_chrome()
+    if not exe:
+        return False
+    _free_profile(profile)
+    _clean_exit_mark(profile)
+    profile.mkdir(parents=True, exist_ok=True)
+    args = [
+        exe,
+        f"--user-data-dir={profile}",
+        f"--remote-debugging-port={port}",
+        "--remote-debugging-address=127.0.0.1",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--disable-background-timer-throttling",
+        "--hide-crash-restore-bubble",
+        "--disable-session-crashed-bubble",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--lang=en-IN",
+        "--window-size=1366,850",
+        "about:blank",
+    ]
+    import subprocess
+
+    kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if sys.platform == "win32":
+        kw["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+    else:
+        kw["start_new_session"] = True
+    try:
+        subprocess.Popen(args, **kw)
+    except Exception:  # noqa: BLE001
+        return False
+    deadline = time.time() + 12.0
+    while time.time() < deadline:
+        if _cdp_ready(port):
+            return True
+        time.sleep(0.25)
+    return False
 
 
 def _clean_exit_mark(profile: Path) -> None:
@@ -165,10 +243,33 @@ def main() -> int:
     with sync_playwright() as p:
         browser = None
         ctx = None
+        using_cdp = False
+        # Opt-in (APPLYBOT_CDP=1) until live dry-run verified on low-RAM hosts; default "0" keeps per-job Chrome closed when idle.
+        use_cdp = (not a.headless) and os.environ.get("APPLYBOT_CDP", "0") == "1"
+        try:
+            cdp_port = int(os.environ.get("APPLYBOT_CDP_PORT", "9223"))
+        except ValueError:
+            cdp_port = 9223
+        if use_cdp and _ensure_cdp_browser(ud / "chrome_profile", cdp_port):
+            try:
+                browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{cdp_port}")
+                ctx = browser.contexts[0] if browser.contexts else browser.new_context(
+                    viewport={"width": 1366, "height": 850}, locale="en-IN", timezone_id="Asia/Kolkata")
+                try:
+                    setattr(ctx, "_fp_cdp", True)
+                except Exception:  # noqa: BLE001
+                    pass
+                using_cdp = True
+                print(f"using the persistent runner Chrome via local CDP (port {cdp_port})", flush=True)
+            except Exception as exc:  # noqa: BLE001
+                print(f"persistent CDP attach failed ({str(exc)[:60]}): falling back to direct launch", flush=True)
+                browser = None
+                ctx = None
+                using_cdp = False
         # The runner's OWN Chrome profile (users/<id>/chrome_profile): it stays signed in to the owner's Google account (signed in once by hand with
         # `python -m scripts.google_signin`), so "Sign in with Google" on any portal just picks the account: no password typed, no Google security
         # check. Cookies of every portal persist in it too. If the profile cannot be opened (a stale Chrome holds it) a temporary one is used.
-        for attempt in (0, 1):
+        for attempt in ((0, 1) if ctx is None else ()):
             try:
                 _clean_exit_mark(ud / "chrome_profile")
                 ctx = p.chromium.launch_persistent_context(str(ud / "chrome_profile"), channel="chrome", headless=a.headless,
@@ -263,6 +364,8 @@ def main() -> int:
             os.environ["APPLYBOT_SHOT"] = str(shots / (re.sub(r"[^A-Za-z0-9_-]+", "_", a.uid or "job") + ".png"))
         except Exception:  # noqa: BLE001
             pass
+        from applybot import stall
+        stall.watch()   # a quiet run prints where it is
         run = Run(ctx, job, profile, accounts, resume, not a.live)
         status, detail = "failed", "runner error"
         try:
@@ -280,9 +383,10 @@ def main() -> int:
             except Exception:  # noqa: BLE001
                 pass
         print("RESULT " + json.dumps({"status": status, "detail": detail[:500], "steps": run.steps[-12:]}), flush=True)
+        stall.finished()
         if a.record and a.uid:   # a run started by hand is not seen by the app's queue: record it the same way the queue does
             try:
-                from fresherpilot.apply import site_apply
+                from jobkite.apply import site_apply
                 site_apply._finish({"uid": a.uid, "title": a.title, "company": a.company, "ats": ""}, status, detail)
                 print("recorded in the app", flush=True)
             except Exception as exc:  # noqa: BLE001
@@ -291,7 +395,7 @@ def main() -> int:
             try:
                 import shutil
                 from datetime import datetime
-                from fresherpilot.apply import failures as _fl
+                from jobkite.apply import failures as _fl
                 fdir = ud / "failures" / (datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + re.sub(r"[^A-Za-z0-9_-]+", "_", a.uid or "job")[:60])
                 fdir.mkdir(parents=True, exist_ok=True)
                 shot = os.environ.get("APPLYBOT_SHOT")
@@ -311,6 +415,8 @@ def main() -> int:
         errors = 0
         while status in ("needs_you", "blocked") and not a.headless and time.time() < end_wait:
             try:
+                if using_cdp and run.page.is_closed():
+                    break
                 if all(pg.is_closed() for pg in ctx.pages):   # the window was closed
                     break
                 if cmd_file.exists():
@@ -345,17 +451,33 @@ def main() -> int:
         except Exception:  # noqa: BLE001
             pass
         try:
-            ctx.close()
-            if browser:
-                browser.close()
+            if using_cdp:
+                # Keep the resident runner Chrome alive for the next job: close only our completed tab (leaving a blank tab if needed).
+                if status not in ("needs_you", "blocked") and not run.page.is_closed():
+                    if len([pg for pg in ctx.pages if not pg.is_closed()]) <= 1:
+                        try:
+                            ctx.new_page()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    try:
+                        run.page.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                if browser:
+                    browser.close()
+            else:
+                ctx.close()
+                if browser:
+                    browser.close()
         except Exception:  # noqa: BLE001
             pass
     # Real Chrome keeps background processes on the runner's profile after its window closes; the NEXT job then had to kill them and its
     # relaunched window died with them (Dec 5: Genpact, Amadeus, Knowledgesprint, KPIT all "window closed" in 13 s). Free it now, cleanly.
-    try:
-        _free_profile(ud / "chrome_profile")
-    except Exception:  # noqa: BLE001
-        pass
+    if not using_cdp:
+        try:
+            _free_profile(ud / "chrome_profile")
+        except Exception:  # noqa: BLE001
+            pass
     return 0
 
 

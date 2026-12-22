@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["backup", "logs", "users", ".venv", "cloud", "reports", "research_notes", "docs", "extension", "web"]
+addopts = "-q"

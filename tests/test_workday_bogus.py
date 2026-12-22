@@ -12,11 +12,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 PAGE = """<!doctype html><html><body>
 <div data-automation-id="workExperienceSection"><h3>Work Experience</h3>
  <div class="entry"><h4>Work Experience 1</h4><input data-fp="0.1" name="jobTitle" value="Site Reliability Engineer (Machine Learning)">
-   <input data-fp="0.2" name="companyName" value="Smartborn"><button aria-label="Delete Work Experience 1" onclick="this.closest('.entry').remove()">Delete</button></div>
+   <input data-fp="0.2" name="companyName" value="Northwind"><button aria-label="Delete Work Experience 1" onclick="this.closest('.entry').remove()">Delete</button></div>
  <div class="entry"><h4>Work Experience 2</h4><input data-fp="0.3" name="jobTitle" value="TECHNICAL PROJECTS">
    <input data-fp="0.4" name="companyName" value=""><button aria-label="Delete Work Experience 2" onclick="this.closest('.entry').remove()">Delete</button></div>
  <div class="entry"><h4>Work Experience 3</h4><input data-fp="0.5" name="jobTitle" value="Associate Developer Intern">
-   <input data-fp="0.6" name="companyName" value="Idyllic"><button aria-label="Delete Work Experience 3" onclick="this.closest('.entry').remove()">Delete</button></div>
+   <input data-fp="0.6" name="companyName" value="Kestrel"><button aria-label="Delete Work Experience 3" onclick="this.closest('.entry').remove()">Delete</button></div>
 </div></body></html>"""
 
 
@@ -55,6 +55,10 @@ def main() -> int:
         b.close()
     print("all passed" if not fails else f"{fails} failed")
     return 1 if fails else 0
+
+
+def test_workday_bogus() -> None:
+    assert main() == 0
 
 
 if __name__ == "__main__":

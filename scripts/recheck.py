@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import sys
 
-from fresherpilot.jobs import llm_filter
-from fresherpilot.jobs.apify_jobs import load_cache
-from fresherpilot.server import _normalized_jobs
+from jobkite.jobs import llm_filter
+from jobkite.jobs.apify_jobs import load_cache
+from jobkite.server import _normalized_jobs
 
 
 def main(patterns: list[str]) -> int:

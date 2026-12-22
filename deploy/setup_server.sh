@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time setup of FresherPilot on an Ubuntu 22.04/24.04 server (e.g. Oracle Cloud Always Free, ARM or x86).
+# One-time setup of JobKite on an Ubuntu 22.04/24.04 server (e.g. Oracle Cloud Always Free, ARM or x86).
 # Run from the project folder:   bash deploy/setup_server.sh <CLOUDFLARE_TUNNEL_TOKEN>
 # The token comes from Cloudflare Zero Trust -> Networks -> Tunnels -> Create tunnel (see docs/DEPLOY.md).
 set -euo pipefail
@@ -23,7 +23,7 @@ fi
 if [ ! -f "$APP_DIR/.env" ]; then
   cp "$APP_DIR/.env.example" "$APP_DIR/.env"
   echo "!! Created .env from .env.example: fill in GOOGLE_CLIENT_ID, FP_OWNER_EMAIL, FP_SECRET_KEY, ... then run:"
-  echo "!!   sudo systemctl restart fresherpilot"
+  echo "!!   sudo systemctl restart jobkite"
 fi
 if ! grep -qE '^FP_SECRET_KEY=[A-Za-z0-9_-]{20}' "$APP_DIR/.env"; then
   KEY="$("$APP_DIR/.venv/bin/python" -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
@@ -34,9 +34,9 @@ grep -q '^FP_MODE=' "$APP_DIR/.env" && sed -i 's|^FP_MODE=.*|FP_MODE=cloud|' "$A
 chmod 600 "$APP_DIR/.env"
 
 echo "==> systemd service (starts on boot, restarts if it crashes)"
-sudo tee /etc/systemd/system/fresherpilot.service >/dev/null <<UNIT
+sudo tee /etc/systemd/system/jobkite.service >/dev/null <<UNIT
 [Unit]
-Description=FresherPilot job search app
+Description=JobKite job search app
 After=network-online.target
 Wants=network-online.target
 
@@ -52,12 +52,12 @@ RestartSec=5
 WantedBy=multi-user.target
 UNIT
 sudo systemctl daemon-reload
-sudo systemctl enable --now fresherpilot
+sudo systemctl enable --now jobkite
 
-echo "==> Daily backup of accounts + .env (keeps 14 days in ~/fresherpilot-backups)"
-mkdir -p "$HOME/fresherpilot-backups"
-CRON="15 3 * * * tar czf $HOME/fresherpilot-backups/fp-\$(date +\%F).tgz -C $APP_DIR users .env 2>/dev/null; find $HOME/fresherpilot-backups -name 'fp-*.tgz' -mtime +14 -delete"
-( crontab -l 2>/dev/null | grep -v fresherpilot-backups ; echo "$CRON" ) | crontab -
+echo "==> Daily backup of accounts + .env (keeps 14 days in ~/jobkite-backups)"
+mkdir -p "$HOME/jobkite-backups"
+CRON="15 3 * * * tar czf $HOME/jobkite-backups/fp-\$(date +\%F).tgz -C $APP_DIR users .env 2>/dev/null; find $HOME/jobkite-backups -name 'fp-*.tgz' -mtime +14 -delete"
+( crontab -l 2>/dev/null | grep -v jobkite-backups ; echo "$CRON" ) | crontab -
 
 if [ -n "$TOKEN" ]; then
   echo "==> Cloudflare Tunnel"
@@ -71,7 +71,7 @@ fi
 
 echo "==> Waiting for the app"
 for i in $(seq 1 60); do
-  if curl -fs http://127.0.0.1:8000/api/health >/dev/null; then echo "FresherPilot is running."; break; fi
+  if curl -fs http://127.0.0.1:8000/api/health >/dev/null; then echo "JobKite is running."; break; fi
   sleep 3
 done
-echo "Logs: journalctl -u fresherpilot -f     Restart: sudo systemctl restart fresherpilot"
+echo "Logs: journalctl -u jobkite -f     Restart: sudo systemctl restart jobkite"

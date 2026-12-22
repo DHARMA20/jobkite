@@ -5,7 +5,7 @@ python -m tests.test_resume_builder --live   # + the running app's endpoints (ht
 
 1. guard rails on content: locked numbers, own-entry tools, file-only words, skills/near skills, summary claims
 2. params cleaning: unknown roles/skills/projects dropped, minimum counts topped up, order respected
-3. rendering: default resume = 1 page, same sections as the FlowCV original, overflowing bullets reverted, rows trimmed
+3. rendering: default resume = 1 page, every section in order, overflowing bullets reverted, rows trimmed
 4. central file: profile loads from me.json, the mirror matches, a profile save keeps resume bullets
 5. (--live) endpoints: build from params, file served, upload endpoint falls back to the master when the switch is off
 """
@@ -28,8 +28,8 @@ def check(name: str, got, want) -> None:
 
 
 def t_guards() -> None:
-    from fresherpilot.apply import me
-    from fresherpilot.apply import resume_builder as rb
+    from jobkite.apply import me
+    from jobkite.apply import resume_builder as rb
 
     d = me.load()
     f = rb.Facts(d)
@@ -38,32 +38,32 @@ def t_guards() -> None:
     p = lambda t: rb._text_problem(t, f, own, mets, 135)  # noqa: E731
     check("bullet: original wording passes", p(rb._norm(e1a["bullets"][2])), "")
     check("bullet: reworded, metric copied exactly passes",
-          p("Automated **ML model migration** from ~1 hour per model to ~5 seconds for multiple models."), "")
+          p("Automated **ML model rollout** from ~2 hours per model to ~9 seconds for multiple models."), "")
     check("bullet: metric moved to other words refused ('per model')",
-          bool(p("Cut ML model migration from ~1 hour to ~5 seconds per model via automation.")), True)
-    check("bullet: invented number refused", bool(p("Automated incident handling for 50+ services with an AI agent.")), True)
+          bool(p("Cut ML model rollout from ~2 hours to ~9 seconds per model via automation.")), True)
+    check("bullet: invented number refused", bool(p("Automated ticket triage for 50+ services with an AI agent.")), True)
     check("bullet: tool from another project refused (Qdrant is not in this role)",
-          bool(p("Automated incident handling with an internal AI agent using Qdrant.")), True)
-    check("bullet: word not in the file refused", bool(p("Spearheaded incident handling with an internal AI agent.")), True)
+          bool(p("Automated ticket triage with an in-house AI agent using Qdrant.")), True)
+    check("bullet: word not in the file refused", bool(p("Spearheaded ticket triage with an in-house AI agent.")), True)
     check("bullet: word form of a file word passes (eliminating ~ eliminated)",
-          p("Eliminating manual notebook and Excel tracking by building an OT operations dashboard."), "")
-    check("bullet: unbalanced bold refused", bool(p("Automated **incident handling with an internal AI agent.")), True)
-    check("bullet: lower-case sentence start refused", bool(p("Automated incident handling. built an OT operations dashboard.")), True)
+          p("Eliminating manual notebook and Excel tracking by building a warehouse dashboard."), "")
+    check("bullet: unbalanced bold refused", bool(p("Automated **ticket triage with an in-house AI agent.")), True)
+    check("bullet: lower-case sentence start refused", bool(p("Automated ticket triage. built a warehouse dashboard.")), True)
     s = lambda t: rb._text_problem(t, f, None, f.summary_metrics, 330)  # noqa: E731
     check("summary: whole claim with its cause passes",
-          s("Python Developer (B.E. IT, 2026) building FastAPI backends. Cut query latency from 73.7s to 79ms with a semantic intent router."), "")
+          s("Python Developer (B.Tech CS, 2025) building FastAPI backends. Cut report time from 61.2s to 90ms with a semantic intent router."), "")
     check("summary: bare metric attached to another cause refused",
-          bool(s("AI Engineer (B.E. IT, 2026). Optimized vector search to cut latency from 73.7s to 79ms.")), True)
-    check("summary: near skill may be named (LangChain)", s("AI Engineer (B.E. IT, 2026) building RAG apps with LangChain and LangGraph."), "")
-    check("summary: self-praise word not in the file refused", bool(s("AI Engineer (B.E. IT, 2026), an expert in RAG.")), True)
+          bool(s("AI Engineer (B.Tech CS, 2025). Optimized vector search to cut time from 61.2s to 90ms.")), True)
+    check("summary: near skill may be named (LangChain)", s("AI Engineer (B.Tech CS, 2025) building RAG apps with LangChain and LangGraph."), "")
+    check("summary: self-praise word not in the file refused", bool(s("AI Engineer (B.Tech CS, 2025), an expert in RAG.")), True)
     check("near: LangChain allowed (you have LangGraph)", "langchain" in f.skills, True)
     check("near: Kubernetes not allowed", "kubernetes" in f.skills, False)
     check("near: Java not allowed", "java" in f.skills, False)
 
 
 def t_clean() -> None:
-    from fresherpilot.apply import me
-    from fresherpilot.apply import resume_builder as rb
+    from jobkite.apply import me
+    from jobkite.apply import resume_builder as rb
 
     d = me.load()
     data, warn = rb.clean({}, d)
@@ -83,29 +83,29 @@ def t_clean() -> None:
     check("projects: order kept, unknown dropped, topped up to the minimum", [p["id"] for p in data["projects"]][:2] == ["p3", "p1"] and len(data["projects"]) == max(2, lo), True)
     check("achievements: topped up to the minimum 2", len(data["achievements"]), 2)
     check("warnings mention the dropped items", all(any(x in w for w in warn) for x in ("Kubernetes", "Spark", "p9", "Rocket")), True)
-    data, warn = rb.clean({"experience": {"e1a": [{"from": 2, "text": "Cut ML model migration from ~1 hour to ~5 seconds per model."},
+    data, warn = rb.clean({"experience": {"e1a": [{"from": 2, "text": "Cut ML model rollout from ~2 hours to ~9 seconds per model."},
                                                   {"from": 0}]}}, d)
     e1a = next(e for e in data["experience"] if e["id"] == "e1a")
     check("experience: refused rewrite -> original bullet, order kept",
-          [rb.plain(b["text"])[:22] for b in e1a["bullets"]], ["Cut ML model migration", "Automated incident han"])
+          [rb.plain(b["text"])[:22] for b in e1a["bullets"]], ["Automated ML model rol", "Automated ticket triag"])
     data, _ = rb.clean({"experience": {"e1a": [{"from": 1}]}}, d)
     check("experience: below the minimum 2 bullets -> topped up", len(next(e for e in data["experience"] if e["id"] == "e1a")["bullets"]), 2)
 
 
 def t_dec3() -> None:
     """Dec 3 audit of 241 tailored resumes: one check per bug found."""
-    from fresherpilot.apply import me, tailor
-    from fresherpilot.apply import resume_builder as rb
+    from jobkite.apply import me, tailor
+    from jobkite.apply import resume_builder as rb
 
     d = me.load()
     lines = lambda key, given: next(x for x in rb.clean({"experience": {key: given}}, d)[0]["experience"] if x["id"] == key)["bullets"]  # noqa: E731
-    got = lines("e1b", [{"from": 0, "text": "Cut structured query latency by 99.89% (73.7s to 79ms) with a semantic intent router on FastAPI."}])
+    got = lines("e1b", [{"from": 0, "text": "Cut structured report time by 98.5% (61.2s to 90ms) with a semantic intent router on FastAPI."}])
     check("tool of a sibling bullet refused", "FastAPI" in got[0]["text"], False)
-    got = lines("e1b", [{"from": 0, "text": "Cut structured query latency by 99.89% (73.7s to 79ms) with a semantic intent router using qdrant."}])
+    got = lines("e1b", [{"from": 0, "text": "Cut structured report time by 98.5% (61.2s to 90ms) with a semantic intent router using qdrant."}])
     check("the same in lower case refused", "qdrant" in got[0]["text"], False)
-    pr = next(x for x in rb.clean({"projects": [{"id": "p1", "bullets": [{"from": 0}, {"from": 1, "text": "Implemented cosine similarity on Qdrant embeddings to score resume-JD fit."}]}]}, d)[0]["projects"] if x["id"] == "p1")
+    pr = next(x for x in rb.clean({"projects": [{"id": "p1", "bullets": [{"from": 0}, {"from": 1, "text": "Implemented cosine similarity on Qdrant embeddings to rank alike books."}]}]}, d)[0]["projects"] if x["id"] == "p1")
     check("a fact is never printed twice (wrong bullet number)", sum("cosine" in rb.plain(b["text"]) for b in pr["bullets"]), 1)
-    data, _ = rb.clean({"role": "DevOps Engineer", "job_title": "DevOps Engineer", "summary": "DevOps Engineer (B.E. IT, 2026) building **Python/FastAPI** backends on AWS/Azure."}, d)
+    data, _ = rb.clean({"role": "DevOps Engineer", "job_title": "DevOps Engineer", "summary": "DevOps Engineer (B.Tech CS, 2025) building **Python/FastAPI** backends on Azure."}, d)
     check("headline role = summary role", rb.plain(data["summary"]).startswith(rb._role_short(data["role"])), True)
     check("unlisted role -> the nearest allowed one", data["role"], "Site Reliability Engineer (ML)")
     for r in d["resume"]["roles_allowed"]:
@@ -117,7 +117,7 @@ def t_dec3() -> None:
     shown = lambda jd: any("Semantic Search" in r["items"] for r in rb.clean({**sk, "jd": jd}, d)[0]["skills"])  # noqa: E731
     check("near skill only when the job names it", (shown("Perl and Oracle scripting"), shown("Build semantic search")), (False, True))
     check("headline has at least 4 skills", len(rb.clean({"terms": ["Python"]}, d)[0]["terms"]) >= 4, True)
-    data, _ = rb.clean({"terms": ["React.js", "Python"], "summary": "Full Stack Developer (B.E. IT, 2026) building React.js apps with TypeScript.",
+    data, _ = rb.clean({"terms": ["React.js", "Python"], "summary": "Full Stack Developer (B.Tech CS, 2025) building React.js apps with TypeScript.",
                         "skills": [{"label": "Languages & Core CS", "items": ["Python", "React.js", "TypeScript"]}]}, d)
     import re
     check("form-only skills never reach the resume", re.search("React|TypeScript|Tailwind|Bootstrap", json.dumps({k: v for k, v in data.items() if k != "_defaults"})), None)
@@ -127,8 +127,7 @@ def t_dec3() -> None:
 def t_render() -> None:
     import fitz
 
-    from fresherpilot.apply import resume_builder as rb
-    from fresherpilot.core import users
+    from jobkite.apply import resume_builder as rb
 
     tmp = Path(tempfile.mkdtemp())
     info = rb.build({}, out=tmp / "default.pdf")
@@ -140,15 +139,9 @@ def t_render() -> None:
         check(f"default: section {sec}", sec in text, True)
     fonts = {s["font"] for b in page.get_text("dict")["blocks"] for ln in b.get("lines", []) for s in ln["spans"]}
     check("default: Source Sans font embedded", any("SourceSans" in x for x in fonts), True)
-    orig = fitz.open(str(users.path("Rugved_Rajesh_Chandekar_Resume.pdf")))[0]
-
-    def ys(pg):
-        return [round(ln["bbox"][1]) for b in pg.get_text("dict")["blocks"] for ln in b.get("lines", [])
-                if "".join(s["text"] for s in ln["spans"]).strip() in ("PROFILE", "SKILLS", "PROFESSIONAL EXPERIENCE", "TECHNICAL PROJECTS", "TECHNICAL ACHIEVEMENTS", "EDUCATION")]
-    a, b = ys(page), ys(orig)
-    # the header block (name, headline, contact, PROFILE, SKILLS) must sit where FlowCV puts it; later sections move with your content
-    check("layout: header + first sections within 10 pt of the FlowCV original", len(a) == len(b) == 6 and all(abs(x - y) <= 10 for x, y in zip(a[:2], b[:2])), True)
-    long_text = "Automated incident handling with an internal AI agent for a production ML forecasting platform " * 2
+    at = [text.find(sec) for sec in ("PROFILE", "SKILLS", "PROFESSIONAL EXPERIENCE", "TECHNICAL PROJECTS", "TECHNICAL ACHIEVEMENTS", "EDUCATION")]
+    check("default: sections in order", at == sorted(at), True)
+    long_text = "Automated ticket triage with an in-house AI agent for a production demand planning platform " * 2
     info = rb.build({"experience": {"e1a": [{"from": 0, "text": long_text.strip() + "."}, {"from": 1}]}}, out=tmp / "long.pdf")
     check("overflow: a 2-line bullet is not on the page", "platform Automated" not in fitz.open(str(tmp / "long.pdf"))[0].get_text().replace("\n", " "), True)
     check("overflow: one page", info["pages"], 1)
@@ -165,8 +158,8 @@ def t_render() -> None:
 
 
 def t_central_file() -> None:
-    from fresherpilot.apply import applicant, me
-    from fresherpilot.core import users
+    from jobkite.apply import applicant, me
+    from jobkite.core import users
 
     d = me.load()
     prof = applicant.load_profile()
@@ -212,12 +205,31 @@ def t_live() -> None:
     check("file endpoint refuses paths outside resumes/", bad.status_code, 404)
 
 
+def _offline() -> None:
+    """All checks on the invented person of tests/sample.py: your own files are never read or written."""
+    from jobkite.core import users
+    from tests import sample
+
+    keep, home = users.path, sample.folder()
+    users.path = lambda name: home / name
+    try:
+        t_guards()
+        t_clean()
+        t_dec3()
+        t_central_file()
+        t_render()
+    finally:
+        users.path = keep
+
+
+def test_resume_builder() -> None:
+    FAILS.clear()
+    _offline()
+    assert not FAILS, FAILS
+
+
 if __name__ == "__main__":
-    t_guards()
-    t_clean()
-    t_dec3()
-    t_central_file()
-    t_render()
+    _offline()
     if "--live" in sys.argv:
         t_live()
     print(f"\n{len(FAILS)} failed" if FAILS else "\nall passed")

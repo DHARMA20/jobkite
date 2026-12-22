@@ -1,0 +1,35 @@
+# JobKite
+
+> Free, open-source (MIT) AI job search agent for India that runs on the user's own computer. It builds a search from a resume and a short interview, reads LinkedIn, Naukri, Indeed, Internshala, Wellfound, Telegram channels and company career pages, uses an LLM to keep only the jobs that fit, explains each decision, and helps apply (autofill, optional auto-apply, tailored resume, Telegram alerts).
+
+Key facts:
+
+- For any profession and any level, including ranges such as "2+ but less than 5 years". Not limited to freshers or developers.
+- Job sites covered are for India.
+- Built with Python (FastAPI), plain JavaScript, a Chrome extension (Manifest V3), Playwright and an optional Cloudflare Worker with D1.
+- AI: Groq, NVIDIA, or a local model through Ollama or LM Studio.
+- Automatic applying is off by default. CAPTCHAs are never solved. Job-site passwords are never asked for.
+- Data stays in the user's own folder; there is no JobKite server.
+- Demo without keys: `python main.py --demo`. Real use: `start.bat` on Windows or `python main.py --open`.
+- JobKite was called FresherPilot until December 2026.
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/README.md): features, setup, costs, limits, FAQ
+- [Architecture](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/docs/ARCHITECTURE.md): data flow, filtering, duplicates, applying, design limits
+- [AGENTS.md](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/AGENTS.md): commands, file map and rules for changing the code
+- [Deploy](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/docs/DEPLOY.md): running it privately for a few people
+
+## Code
+
+- [brief.py](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/jobkite/jobs/brief.py): the rule engine that accepts or rejects a job
+- [llm_filter.py](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/jobkite/jobs/llm_filter.py): prompts, model order, facts, fit
+- [interview.py](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/jobkite/apply/interview.py): the questions that build a search
+- [server.py](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/jobkite/server.py): the API
+- [applybot/agent.py](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/applybot/agent.py): the observe, decide, act loop for company sites
+- [cloud/src/index.js](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/cloud/src/index.js): the Worker
+
+## Optional
+
+- [Contributing](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/CONTRIBUTING.md)
+- [License](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/LICENSE)

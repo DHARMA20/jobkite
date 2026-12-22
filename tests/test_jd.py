@@ -19,8 +19,8 @@ def check(name: str, got, want) -> None:
 
 
 def t_contacts() -> None:
-    from fresherpilot.jobs import jd
-    from fresherpilot.jobs import llm_filter as L
+    from jobkite.jobs import jd
+    from jobkite.jobs import llm_filter as L
 
     for t in ("a@x.in", "hr@x.ai", "jobs@x.co.in", "talent@x.technology", "me.two+cv@sub.x.io", "q@x.museum"):
         check(f"e-mail any ending: {t}", jd.contacts(f"Let's connect: {t}, thanks")["emails"], [t])
@@ -41,7 +41,7 @@ def _post() -> tuple[str, list[str]]:
 
 
 def t_split() -> None:
-    from fresherpilot.jobs import jd
+    from jobkite.jobs import jd
 
     text, sents = _post()
     a, b = jd.split(text, 1700)
@@ -52,7 +52,12 @@ def t_split() -> None:
 
 
 def t_merge() -> None:
-    from fresherpilot.jobs import llm_filter as L
+    from jobkite.jobs import llm_filter as L
+    from jobkite.core import users
+    from jobkite.jobs import brief
+
+    fixed = brief.clean({"want": "backend", "roles": ["Python Developer"], "years": 0, "max_years": 0.9, "levels": ["entry"], "types": ["full_time"]})
+    users.prefs = lambda: {"brief": fixed}   # the same search on every computer, whoever runs this
 
     f = {"employment_type": "full_time", "min_years_required": None, "freshers_welcome": False, "seniority": "unclear", "role_type": "software_development",
          "needs_postgrad": False, "experience_evidence": ""}
@@ -67,7 +72,7 @@ def t_merge() -> None:
     check("a career sentence is", L._confirmed({"about": "career_status", "says": "rules_out_no_experience"}), "rules_out_no_experience")
     check("years read from words need the second reader", (L._wordy({**f, "min_years_required": 1, "experience_evidence": "Strong skills in Python"}),
                                                           L._wordy({**f, "min_years_required": 2, "experience_evidence": "2+ years"})), (True, False))
-    check("senior by board label: the rest is not paid for", L.needs_rest(f, {"title": "X", "experience": "Director"}), False)
+    check("an internship on the board: the rest is not paid for", L.needs_rest(f, {"title": "X", "experience": "Internship"}), False)
 
 
 def t_worker() -> None:
@@ -75,7 +80,7 @@ def t_worker() -> None:
     if not shutil.which("node"):
         print("skip worker parity (no node)")
         return
-    from fresherpilot.jobs import jd
+    from jobkite.jobs import jd
 
     root = Path(__file__).resolve().parent.parent
     tmp = Path(tempfile.mkdtemp())
@@ -90,8 +95,8 @@ def t_worker() -> None:
 
 
 def t_mail() -> None:
-    from fresherpilot.apply import autoapply as A
-    from fresherpilot.outreach import messages
+    from jobkite.apply import autoapply as A
+    from jobkite.outreach import messages
 
     real, messages.log = messages.log, lambda: []
     try:
@@ -111,8 +116,18 @@ def t_mail() -> None:
         A._mailing.clear()
 
 
+def test_jd() -> None:
+    from jobkite.core import users
+
+    FAILS.clear()
+    users.local_token()
+    for t in (t_contacts, t_split, t_merge, t_worker, t_mail):
+        t()
+    assert not FAILS, FAILS
+
+
 if __name__ == "__main__":
-    from fresherpilot.core import users
+    from jobkite.core import users
 
     users.local_token()
     for t in (t_contacts, t_split, t_merge, t_worker, t_mail):

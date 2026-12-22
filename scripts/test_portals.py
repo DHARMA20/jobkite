@@ -8,7 +8,6 @@ Nothing leaves the machine except the AI calls (local keys). Checks are on MEANI
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import re
@@ -24,14 +23,10 @@ sys.path.insert(0, str(ROOT))
 def profile_and_resume() -> tuple[dict, str, Path]:
     from dotenv import load_dotenv
     load_dotenv(ROOT / ".env")
-    ud = Path(next(iter(glob.glob(str(ROOT / "users" / "*" / "applicant_profile.json"))))).parent
-    prof = json.loads((ud / "applicant_profile.json").read_text(encoding="utf-8"))
-    resume = next(iter(sorted(glob.glob(str(ud / "*Resume.pdf")))), "")
-    try:
-        from pypdf import PdfReader
-        prof["resume_text"] = "\n".join(pg.extract_text() or "" for pg in PdfReader(resume).pages)[:5000]
-    except Exception:  # noqa: BLE001
-        pass
+    from tests import sample   # an invented person: the same answers are right on every computer
+    ud, prof = sample.folder(), sample.profile()
+    resume = str(ud / "Resume.pdf")
+    prof["resume_text"] = sample.resume_pdf(Path(resume))[:5000]
     return prof, resume, ud
 
 
@@ -43,7 +38,7 @@ def has(a, b) -> bool:
     return re.sub(r"\W+", " ", str(b or "")).strip().lower() in re.sub(r"\W+", " ", str(a or "")).strip().lower()
 
 
-SCHOOL_OK = {"exact": ["Government Engineering College, Chhatrapati Sambhajinagar"], "alias": ["Government Engineering College, Aurangabad"], "other": ["Other", "Other - India"]}
+SCHOOL_OK = {"exact": ["Government Engineering College, Prayagraj"], "alias": ["Government Engineering College, Allahabad"], "other": ["Other", "Other - India"]}
 
 
 def scenarios(p: dict) -> dict[str, dict]:
@@ -118,6 +113,7 @@ def main() -> int:
     from playwright.sync_api import sync_playwright
     from applybot.engine import Run
 
+    os.environ.setdefault("APPLYBOT_PREFER", "nvidia")   # practice runs never spend the live Groq quota (Dec 22: they had used up the day's 800k tokens)
     os.environ.setdefault("APPLYBOT_CACHE_DIR", tempfile.mkdtemp(prefix="plancache_"))   # one fresh plan cache per test session (a second run of the same portal replays it)
     allsc = scenarios(prof)
     names = a.names or list(allsc)
