@@ -2,7 +2,7 @@
 
 Thank you for helping. JobKite is for people looking for work, so a small fix that saves them time is a good change.
 
-1. Run `python main.py --demo` to see the app with sample data.
+1. Run `start.bat --demo` (Windows) or `./start.sh --demo` to see the app with sample data.
 2. Read the rules in [`AGENTS.md`](AGENTS.md). They are for people too. The two that matter most: nothing about one person or profession in
    the code, and never press Apply on a real job site to test.
 3. Add a test with invented people and companies, and run `python -m pytest tests`.

@@ -10,7 +10,9 @@
   const badge = (k) => { const [c, t] = ORIGIN[k] || ["", k]; return `<span class="chip ${c}">${esc(t)}</span>`; };
   const gmailUrl = (sender, to, su, body) => `https://mail.google.com/mail/?authuser=${enc(sender)}&view=cm&fs=1&tf=1&to=${enc(to)}&su=${enc(su)}&body=${enc(body)}`;
   const digits = (raw) => { let x = String(raw || "").replace(/\D/g, ""); if (x.length === 11 && x.startsWith("0")) x = x.slice(1); if (x.length === 10 && /^[6-9]/.test(x)) return "91" + x; if (x.length === 12 && /^91[6-9]/.test(x)) return x; return ""; };
-  const fill = (t, v) => String(t || "").replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m)).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  // The same rules as render() in jobkite/outreach/messages.py: a sentence whose blank isn't known is left out ("GitHub: " with nothing after it)
+  const part = (t, v) => { const ks = [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((k) => k in v); return ks.some((k) => !String(v[k] ?? "").trim()) ? "" : t.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m)); };
+  const fill = (t, v) => String(t || "").replaceAll("{availability}", v.availability || "").split("\n").map((l) => { const ps = l.split(/(?<=[.!?])\s+/).map((p) => part(p, v)); return l.trim() && !ps.some(Boolean) ? null : ps.filter(Boolean).join(" "); }).filter((l) => l !== null).join("\n").replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   const personVals = (p, name) => { const f = (String(name || "").match(/[A-Za-z]{2,}/) || [""])[0]; return { ...p.values, name: f ? f[0].toUpperCase() + f.slice(1).toLowerCase() : p.values.name }; };
   const copyBtn = (v) => `<button class="btn ghost sm icon-only" data-copy="${esc(v)}" title="Copy">${I("copy", "sm")}</button>`;
   const refresh = (uid) => bus.emit("detail-refresh", uid);
@@ -93,7 +95,7 @@
   function recip(r, kind) {
     const p = O.st.p, label = kind === "email" ? r.to : `+${r.to.slice(0, r.to.length - 10)} ${r.to.slice(-10)}`, v = personVals(p, r.name);
     const link = kind === "email" ? gmailUrl(p.sender, r.to, fill(p.settings.email_subject, v), fill(p.settings.email_body, v)) : `https://wa.me/${r.to}?text=${enc(fill(p.settings.whatsapp_body, v))}`;
-    return `<li><label class="check grow"><input type="checkbox" data-r="${kind}" value="${esc(r.to)}" data-name="${esc(r.name || "")}" ${r.selected ? "checked" : ""}><span style="color:var(--text)">${esc(label)}</span></label>${badge(r.origin)}${r.sent_at ? `<span class="chip">sent ${esc(when(r.sent_at))}</span>` : ""}<a class="small" href="${esc(link)}" target="_blank" rel="noopener">${kind === "email" ? "open in Gmail" : "open chat"} ↗</a></li>`;
+    return `<li><label class="check"><input type="checkbox" data-r="${kind}" value="${esc(r.to)}" data-name="${esc(r.name || "")}" ${r.selected ? "checked" : ""}><span style="color:var(--text)">${esc(label)}</span></label><div class="row">${badge(r.origin)}${r.sent_at ? `<span class="chip">sent ${esc(when(r.sent_at))}</span>` : ""}<a class="small link" href="${esc(link)}" target="_blank" rel="noopener">${kind === "email" ? "Open in Gmail" : "Open the chat"}</a></div></li>`;
   }
   function renderDialog() {
     const p = O.st.p, job = FP.job(O.st.uid) || {}, s = p.settings, { emails, phones } = p.recipients, v = p.values;
@@ -101,9 +103,9 @@
     const left = { email: p.caps.email - p.sent_today.email, whatsapp: p.caps.whatsapp - p.sent_today.whatsapp };
     document.getElementById("orForm").innerHTML = `
       <div><h2>Reach out about ${esc(v.role)} at ${esc(v.company)}</h2><p class="muted small" style="margin-top:4px">One message per person · sent from ${esc(p.sender || "your Gmail")} and your WhatsApp · today ${p.sent_today.email}/${p.caps.email} emails, ${p.sent_today.whatsapp}/${p.caps.whatsapp} WhatsApp</p></div>
-      ${p.email_ready ? "" : `<div class="notice warn">${I("alert")}<div><b>Gmail isn't connected</b>, so emails can't be sent from here. Add your Gmail address and an app password in <a href="#/settings" onclick="document.getElementById('orDialog').close()">Settings → API keys</a> (one-time, 2 minutes).</div></div>`}
+      ${p.email_ready ? "" : `<div class="notice warn">${I("alert")}<div><b>Gmail isn't connected</b>, so emails can't be sent from here. Connect it once in <a class="link" href="#/settings/keys" onclick="document.getElementById('orDialog').close()">Settings</a>. It takes 2 minutes.</div></div>`}
       <div class="grid-2"><div><div class="up">Email · ${emails.length}</div>${emails.length ? `<ul class="recips">${emails.map((r) => recip(r, "email")).join("")}</ul>` : '<p class="faint small" style="margin-top:8px">No email addresses found.</p>'}${emails.some((r) => r.origin === "guessed") ? '<p class="faint xs" style="margin-top:6px">Guessed inboxes may bounce and hurt your Gmail reputation. Untick them unless nothing else is available.</p>' : ""}</div>
-      <div><div class="up">WhatsApp · ${phones.length}</div>${phones.length ? `<ul class="recips">${phones.map((r) => recip(r, "phone")).join("")}</ul><p class="faint xs" style="margin-top:6px">Sent through WhatsApp Web in this browser (keep it logged in), about 30 s apart.</p>` : '<p class="faint small" style="margin-top:8px">No mobile numbers found.</p>'}</div></div>
+      <div><div class="up">WhatsApp${phones.length ? ` · ${phones.length}` : ""}</div>${phones.length ? `<ul class="recips">${phones.map((r) => recip(r, "phone")).join("")}</ul><p class="faint xs" style="margin-top:6px">Sent through WhatsApp Web in this browser (keep it logged in), about 30 s apart.</p>` : '<p class="faint small" style="margin-top:8px">No mobile numbers found.</p>'}</div></div>
       <div><div class="up" style="margin-bottom:8px">Preview</div><div class="preview" id="pv0"></div>${phones.length ? '<div class="preview" id="pv1" style="margin-top:8px"></div>' : ""}</div>
       <details><summary class="link">Edit the template (used for every job)</summary><div class="col" style="margin-top:12px"><div class="row" style="gap:6px">${ph}</div>
         <label class="field"><span>Email subject</span><input class="input" type="text" name="email_subject" value="${esc(s.email_subject)}"></label><label class="field"><span>Email message</span><textarea class="textarea" name="email_body" rows="9">${esc(s.email_body)}</textarea></label><label class="field"><span>WhatsApp message</span><textarea class="textarea" name="whatsapp_body" rows="4">${esc(s.whatsapp_body)}</textarea></label></div></details>
@@ -111,7 +113,7 @@
     live(); label(left);
   }
   function live() { const f = document.getElementById("orForm"), p = O.st.p, s = p.settings, v = p.values; for (const k of ["email_subject", "email_body", "whatsapp_body"]) if (f.elements[k]) s[k] = f.elements[k].value;
-    const a = document.getElementById("pv0"), b = document.getElementById("pv1"); if (a) a.innerHTML = `<span class="subj">${esc(fill(s.email_subject, v))}</span>${esc(fill(s.email_body, v))}${s.attach_resume ? "\n\n📎 resume.pdf attached" : ""}`; if (b) b.textContent = fill(s.whatsapp_body, v); }
+    const a = document.getElementById("pv0"), b = document.getElementById("pv1"); if (a) a.innerHTML = `<span class="subj">${esc(fill(s.email_subject, v))}</span>${esc(fill(s.email_body, v))}${s.attach_resume ? "\n\nYour resume goes with it." : ""}`; if (b) b.textContent = fill(s.whatsapp_body, v); }
   function label(left) { const p = O.st.p; left = left || { email: p.caps.email - p.sent_today.email }; const e = p.email_ready ? sel("email").length : 0, w = sel("phone").length, btn = document.getElementById("orSend"), parts = [e && `${e} email${e === 1 ? "" : "s"}`, w && `${w} WhatsApp`].filter(Boolean);
     btn.textContent = O.st.sending ? "Sending…" : parts.length ? `Send ${parts.join(" + ")}` : !p.email_ready && sel("email").length && !w ? "Connect Gmail to send" : "Nothing selected"; btn.disabled = O.st.sending || !parts.length || (e && left.email <= 0 && !w); }
   function wire(d) {

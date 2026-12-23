@@ -1,63 +1,98 @@
 # JobKite: open-source AI job search agent for India
 
-![JobKite: it reads the job sites, keeps the jobs that fit you, and helps you apply](docs/images/banner.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-night.png">
+  <img alt="JobKite: stop reading job posts that don't fit you. Free, open-source AI job search for India, for any profession, on your own computer" src="docs/images/banner.png">
+</picture>
 
 **JobKite is a free, open-source AI job search assistant that runs on your own computer.** Upload your resume, answer a few
 questions, and it reads LinkedIn, Naukri, Indeed, Internshala, Wellfound, Telegram channels and company career pages for you. An AI
-reads every post, throws out the ones that don't fit, tells you why, and helps you apply: form autofill, optional auto-apply, a
-tailored resume per job, and alerts on Telegram.
+reads every post, throws out the ones that don't fit, tells you why, and helps you apply: form autofill, a tailored resume per job,
+e-mails to recruiters, and alerts on Telegram.
 
 It works for **any profession and any level**: a nurse, an accountant, a graduate looking for a first job, or someone who wants "2+ but
 less than 5 years". The job sites it reads are for **India**.
 
-[Try the demo](#try-it-in-two-minutes) · [Set it up](#set-it-up) · [How it works](#how-it-works) · [FAQ](#faq) · [For AI assistants](#for-ai-assistants-and-contributors)
+[Set it up](#set-it-up) · [How to use it](#how-to-use-it) · [How it works](#how-it-works) · [FAQ](#faq) · [Troubleshooting](#troubleshooting) · [For AI assistants](#for-ai-assistants-and-contributors)
 
-| Review new matches one by one | See what it is doing |
+| Every kite is a job that fits you | Keep it, or cut the string |
 |---|---|
-| ![Review screen: one job, why it fits, and Not for me, Later, Open the job](docs/images/review.png) | ![Home screen: jobs found, checked, matched and applied, and your week](docs/images/home.png) |
+| ![Home screen: nine jobs worth your time, flying as kites over a city, with what was read, dropped, kept and applied](docs/images/home.png) | ![Review screen: one job at a time, why it fits, and Not for me, Later, Keep](docs/images/review.webp) |
 
 *Screens show the built-in demo. Every person, company and job in it is invented.*
 
-## Try it in two minutes
+## Set it up
 
-No key, no resume, no account. The demo opens the whole app with invented jobs, reads no job site and sends nothing.
+It takes about five minutes of your time, plus the download. Choose one of three ways; all of them end on the same setup page.
+
+### 1. Let your AI set it up (easiest)
+
+Copy this into an AI that can use your computer: Claude Code, Codex, Cursor, Gemini CLI, or Copilot in agent mode. It installs everything and tells
+you the few clicks only you can make. Point at the box and press the copy button in its corner.
+
+```text
+Set up JobKite on this computer for me and stay with me until it runs.
+JobKite is a free, open-source job search app that runs on my own computer: https://github.com/Rugvedrc/jobkite
+
+1. Read docs/SETUP_WITH_AI.md in that repository and follow it step by step. If the folder isn't on this computer yet, download it first.
+2. Do everything you can do yourself. When only I can do something (make a free key, sign in, choose my resume), tell me exactly where to click, one step at a time, and wait for me.
+3. Never ask me to paste a key, a password or a token into this chat. I type those only into the JobKite page.
+4. Leave automatic applying switched off.
+5. If something fails, read the error, fix the cause and run the check again. Don't stop at the first problem.
+6. When it runs, open it in my browser and explain in three short lines how I use it.
+```
+
+An AI that can only chat works too: it guides you through the same steps. What it follows: [`docs/SETUP_WITH_AI.md`](docs/SETUP_WITH_AI.md).
+
+### 2. Double-click (Windows)
+
+1. Press the green **Code** button on this page, then **Download ZIP**, and unzip it.
+2. Double-click **`start.bat`**. Windows may ask if you trust it, because it came from the internet: **More info**, then **Run anyway**. No Python yet? It
+   offers to install it.
+3. Your browser opens the setup page. The first start downloads what it needs, which takes a few minutes; later ones take seconds.
+
+### 3. In a terminal (Windows, macOS, Linux)
 
 ```bash
 git clone https://github.com/Rugvedrc/jobkite.git
 cd jobkite
-pip install -r requirements.txt
-python main.py --demo            # http://localhost:8010
+./start.sh                 # Windows: .\start.bat
 ```
 
-## Set it up
+You need Python 3.11 or newer. The script makes its own environment in `.venv`, installs what is missing and opens <http://localhost:8000>. JobKite is
+developed on Windows; macOS and Linux run the same code but are less tested, so [tell me](https://github.com/Rugvedrc/jobkite/issues) if something is off.
 
-**Windows:** install [Python 3.11+](https://www.python.org/downloads/) (tick **Add python.exe to PATH**) and Google Chrome, download this project
-(green **Code** button, **Download ZIP**, unzip), and double-click **`start.bat`**. The first start installs everything, then your
-browser opens the setup.
+**Only want to look?** `./start.sh --demo` (Windows: `.\start.bat --demo`) opens the whole app with invented jobs. No key, no resume, no account. It reads
+no job site and sends nothing.
 
-**macOS / Linux:** the app is plain Python, but it is developed and tested on Windows.
+### The setup page
 
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python main.py --open            # http://localhost:8000
-```
-
-The setup shows one step at a time. **Only the first three are needed**, about five minutes:
+It shows one step at a time and tests every connection before it saves it. **Only the first three are needed:**
 
 | Step | What you do | What it switches on |
 |---|---|---|
-| **1. Brain** | Paste a free [Groq](https://console.groq.com/keys) or [NVIDIA](https://build.nvidia.com/settings/api-keys) key, or pick a model running on your computer (Ollama, LM Studio) | Reading and judging job posts |
-| **2. Resume** | Upload a PDF, or write a few lines about yourself | Your profile: work, education, skills |
-| **3. Goal** | Answer its questions: work, level, type, place, pay, notice period, what to avoid | Your search. It shows you what it understood before it starts |
+| **1. An AI that can read** | Paste a free [Groq](https://console.groq.com/keys) or [NVIDIA](https://build.nvidia.com/settings/api-keys) key, or pick a model running on your computer (Ollama, LM Studio) | Reading and judging job posts |
+| **2. Your resume** | Drop a PDF, or write a few lines about yourself | Your profile: work, education, skills |
+| **3. What you want** | Answer its questions: work, level, type, place, pay, notice period, what to avoid | Your search. It shows you what it understood before it starts |
 | 4. Job sites | Choose which ones it reads | |
-| 5. Chrome | Load the [`extension/`](extension/) folder | Form filling and applying, with the logins you already have |
+| 5. Your Chrome | Load the [`extension/`](extension/) folder | Form filling, with the logins you already have |
 | 6. Gmail | An app password | Applications by e-mail, sign-up codes |
-| 7. Telegram | A bot from @BotFather | Alerts on your phone |
-| 8. Cloud | A free Cloudflare account | Reading while your laptop is off |
+| 7. Telegram | A bot from @BotFather | Jobs on your phone |
+| 8. The cloud | A free Cloudflare account | Reading while your computer is off |
 
-Every connection is tested before it is saved, and each step has a prompt you can paste into any AI if you get stuck. It never asks for
-your job-site passwords. **Automatic applying stays off until you turn it on.**
+It never asks for your job-site passwords. **Automatic applying stays off until you turn it on.**
+
+## How to use it
+
+1. **It reads the job sites** every few minutes while it is open. Can't wait? Press **Find new jobs**. Most posts are dropped, each with a reason you can read.
+2. **You go through what is left.** Each job that fits is a kite in your sky. **Review** shows them one at a time: **Not for me** cuts the string, **Keep** puts the
+   job on your shortlist. Keys: `←` not for me, `→` keep, `↓` later, `Z` undo.
+3. **You apply.** Open the job and the extension fills the form from your profile, or press **Apply for me**. If a question isn't answered in your profile, it asks you.
+   **Reach a person** finds public contacts at the company and drafts the message; you send it.
+4. **You say what happened.** Mark an interview, an offer or a no under **Applied**, so you see what works.
+
+Start it again tomorrow with `start.bat` or `./start.sh`. It catches up on what was posted in the meantime. **Help** in the menu has the shortcuts, a check of
+your computer and a report you can give to any AI when something is stuck.
 
 ## What it does
 
@@ -81,8 +116,8 @@ your job-site passwords. **Automatic applying stays off until you turn it on.**
 - Sends the application by e-mail when a post asks for that. Stops at CAPTCHAs and leaves them to you.
 
 **Keeps you going**
-- Review mode: new matches one at a time, with the keyboard, until none are left.
-- Your week: what you applied to, a goal only you set, interviews and offers.
+- Your matches fly as kites. Go through them one at a time until the sky is clear.
+- Your week: what you applied to, a goal only you set, interviews and offers. No streaks, no pressure.
 - One switch pauses everything.
 
 ## How it works
@@ -118,27 +153,22 @@ rules exist in Python (this app) and JavaScript (the optional cloud part). Detai
 
 ## Applying
 
-**A. Easy Apply (inside the board)**: the extension.
-`Auto-apply` page → choose boards and jobs → the extension opens each job in Chrome and runs the board's playbook
-(LinkedIn *Easy Apply*, Naukri *Apply*, Indeed, Wellfound, Internshala) → fills fields from your profile, the answer bank
-and, for new questions, the AI → Submit → verifies "Application sent". The server hands the run to the extension (the
-extension pulls it by long poll, so it starts at once). Jobs that need you (sign-in, CAPTCHA, unknown answers) are set
-aside and the queue goes on. Closed jobs are filtered first (a free LinkedIn guest-page check); LinkedIn's daily Easy
-Apply limit pauses LinkedIn for 14 hours.
+You decide how much it does:
 
-**B. Company portals**: `site_apply.py` runs `scripts/apply_site.py` per job in a real Chrome window (Playwright) using
-the engine in `applybot/`:
-- `snap.py` reads the page (fields, buttons, errors, dialogs, shadow DOM); `classify.py` names the page (sign-in, create
-  account, OTP, job detail, form, submitted, closed, CAPTCHA...).
-- Rules are the fast path; for any form/unknown page the **AI plans a batch of actions** (`plan.py`) using your complete
-  facts (all education and work entries, resume text), the portal's memory and the page. `plan.check_plan` refuses unknown
-  ids, Cancel/Back/Delete, Next/Submit with empty required fields, and skills the resume doesn't support.
-- Accounts: your email + a per-portal password derived from a secret; verification codes are read from Gmail (or asked via
-  Telegram); an **attempt ledger** limits sign-ins, reset mails and code mails per portal per 24 h so accounts are never
-  locked. Saved portal sessions are reused for 12 hours.
-- Submit policy `site_submit`: `verified` (Greenhouse / Lever / Ashby are submitted, others are filled and the window is left
-  open for you), `all`, `never`. A paused job continues in the same window when you answer (`site_cmd/<uid>.json`).
-- CAPTCHAs and Cloudflare "verify you are human" pages are never solved; the job waits for you.
+| | What happens | Default |
+|---|---|---|
+| **Fill** | You open a form, the extension fills it from your profile, you check it and press Submit | on |
+| **Apply for me** | You pick one job or a list. It opens each in your Chrome, fills it and submits it while you watch. Stop works at any time | when you press it |
+| **Apply on its own** | New jobs that fit are applied to as they come in | **off** |
+
+- **Inside a job site** (Naukri, Indeed, Wellfound, Internshala, LinkedIn Easy Apply) the [extension](extension/) does the steps in your own Chrome.
+- **On a company's own site** (Workday, Greenhouse, Lever, Ashby, Oracle and more) a separate Chrome window opens. The runner in [`applybot/`](applybot/) reads the page,
+  lets the AI choose the next step, does it, and reads the page again. Answers come from your profile; standard questions need no AI.
+- **By e-mail**, when the post asks for it, from your Gmail and with your resume.
+
+What it won't do: invent an answer, tick a skill your resume doesn't have, solve a CAPTCHA, press Submit while a required field is empty, or call a job applied
+without the site's own confirmation. Those jobs wait for you under **Needs you**, with the window left open. Sign-ins on company sites are counted, so an account
+isn't locked by repeated tries.
 
 ## Telegram commands
 
@@ -207,27 +237,37 @@ LinkedIn, Naukri, Indeed, Internshala, Wellfound, public Telegram job channels, 
 ### Does it apply to jobs automatically?
 Only if you turn it on. By default it fills forms and you press Submit.
 
+### Does it work while my computer is off?
+Only with the optional cloud part, which is free and runs in your own Cloudflare account. Without it, JobKite reads jobs while it is open and catches up when you start it.
+
 ### Is my resume sent anywhere?
 To the AI provider you choose, and to the companies you apply to. With a model on your own computer, only to the companies.
 
 ### Do I need to know how to code?
-No. On Windows you double-click `start.bat` and follow the setup page.
+No. Paste [one prompt](#1-let-your-ai-set-it-up-easiest) into an AI that can use your computer, or double-click `start.bat` on Windows and follow the setup page.
 
 ### How is it different from other auto-apply bots?
 It spends its effort on choosing. Most bots send as many applications as possible; JobKite reads the whole post, explains each decision, and counts an application only when the site confirms it.
 
 ## Troubleshooting
 
+**Help → Is everything working?** in the app checks your computer in plain words, and **Copy a report for an AI** gives any AI what it needs to help you (no name, no key).
+In a terminal: `python main.py --doctor`.
+
 | Problem | Try |
 |---|---|
-| Something doesn't start | `python main.py --doctor` prints what is missing |
+| It doesn't start | Start it with `start.bat` or `./start.sh`: they install what is missing. Then read the last lines in that window |
+| "JobKite is already running" | It is open in another window. Use <http://localhost:8000> |
 | "The AI is resting" | The free daily limit is used up. Add a second key, or wait; jobs keep arriving |
-| The extension does nothing after an update | Press its reload arrow in `chrome://extensions`, then refresh the page |
+| The extension does nothing after an update | Press its round arrow in `chrome://extensions`, then refresh the page |
 | Few jobs from one site | It may be limiting your connection. The app backs off and tries again |
 | A deploy ends with `UV_HANDLE_CLOSING` on Windows | Run `python cloud/deploy.py` again |
 
+To update: `git pull` (or download the ZIP again and keep your `users` folder), then start it as usual.
+
 ## For AI assistants and contributors
 
+- [`docs/SETUP_WITH_AI.md`](docs/SETUP_WITH_AI.md): setting it up for someone, step by step.
 - [`AGENTS.md`](AGENTS.md): how the code is organised, the commands and the rules for changing it.
 - [`llms.txt`](llms.txt): a short map of the project for language models.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): data flow, filtering, applying, limits.
@@ -235,7 +275,7 @@ It spends its effort on choosing. Most bots send as many applications as possibl
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): tests, and what makes a good change.
 
 ```
-main.py          start here
+start.bat, .sh   start here (main.py is the program)
 jobkite/         the app: server.py (API), core/ (accounts, settings), jobs/ (reading and judging), apply/ (profile, forms, resume), outreach/
 applybot/        applies on company sites (observe, decide, act, verify)
 extension/       the Chrome extension

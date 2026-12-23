@@ -4,56 +4,44 @@
     <meta charset="UTF-8" />
     <title>JobKite</title>
     <style>
-      :root { --bg: #f4f3ef; --card: #ffffff; --text: #17181c; --muted: #6a6d75; --line: #e3e0d6; --ink: #17181c; --on-ink: #fff; --ok: #138a5b; --work: #2563d9; --wait: #b86e00; --bad: #cc3340; --wait-bg: #fbefd6; --bad-bg: #fbe4e6; }
-      @media (prefers-color-scheme: dark) { :root { --bg: #0d0f13; --card: #151820; --text: #eef0f4; --muted: #8a90a0; --line: #262b36; --ink: #eef0f4; --on-ink: #0d0f13; --ok: #3ad69a; --work: #6ea0ff; --wait: #f2b246; --bad: #ff6b75; --wait-bg: rgba(242,178,70,.14); --bad-bg: rgba(255,107,117,.14); } }
-      * { box-sizing: border-box; }
-      body { margin: 0; width: 340px; font: 14px/1.45 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
-      main { padding: 14px; display: grid; gap: 12px; }
-      .hd { display: flex; align-items: center; gap: 10px; }
-      .logo { width: 28px; height: 28px; border-radius: 9px; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; }
-      .logo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; }
-      h1 { font-size: 15px; margin: 0; letter-spacing: -.02em; }
-      .conn { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
-      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
-      .dot.ok { background: var(--ok); } .dot.work { background: var(--work); animation: b 1.4s infinite; } .dot.wait { background: var(--wait); } .dot.bad { background: var(--bad); }
-      @keyframes b { 50% { opacity: .4; } }
-      .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: grid; gap: 10px; }
-      .state { display: flex; gap: 10px; align-items: flex-start; } .state .dot { margin-top: 6px; width: 10px; height: 10px; }
-      .state b { display: block; font-size: 15px; letter-spacing: -.01em; } .state span { color: var(--muted); font-size: 12.5px; }
-      .state.bad b { color: var(--bad); } .state.wait b { color: var(--wait); }
-      button { font: inherit; font-weight: 600; border-radius: 999px; padding: 9px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--text); }
-      button:hover:not(:disabled) { border-color: var(--muted); } button:disabled { opacity: .5; cursor: not-allowed; }
-      button.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); } button.small { padding: 6px 12px; font-size: 13px; }
-      button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--work); outline-offset: 2px; }
-      .sec { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
-      label { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
-      .result { background: var(--bg); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; font-size: 13px; }
-      [hidden] { display: none !important; }
-      .ok-t { color: var(--ok); font-weight: 600; } .warn-t { color: var(--wait); } .err { color: var(--bad); font-size: 12.5px; } .muted { color: var(--muted); font-size: 12px; }
-      .notice { background: var(--wait-bg); color: var(--wait); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; }
-      .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .foot { display: flex; gap: 14px; font-size: 12.5px; } a { color: var(--work); }
-      details summary { cursor: pointer; font-size: 12px; color: var(--muted); } input[type=text] { width: 100%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: 12px; margin-top: 6px; }
+      :root { color-scheme: light dark; --bg: #f3f7fc; --card: #fff; --soft: #ebf1f9; --text: #0d1a36; --muted: #5d6b87; --line: #dbe4f0; --line-2: #b9c7db; --pop: #dc1263; --on-pop: #fff; --ok: #0c7a4d; --ok-bg: #dcf3e7; --work: #1f56d2; --wait: #9a5a00; --wait-bg: #fdefcf; --bad: #bf2f14; --sky-1: #7fc3ff; --sky-2: #d3eaff; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #070d1a; --card: #111a31; --soft: #18233f; --text: #eef3ff; --muted: #93a3c7; --line: #24324f; --line-2: #3a4a6d; --pop: #ff5c9a; --on-pop: #2a0414; --ok: #45d597; --ok-bg: #12302c; --work: #7ea6ff; --wait: #f4b751; --wait-bg: #33280f; --bad: #ff8a70; --sky-1: #0c1a42; --sky-2: #14265c; } }
+      * { box-sizing: border-box; } [hidden] { display: none !important; }
+      body { margin: 0; width: 344px; font: 15px/1.45 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+      .hd { display: flex; align-items: center; gap: 10px; padding: 14px 16px 26px; background: linear-gradient(180deg, var(--sky-1), var(--sky-2)); } .hd svg { width: 30px; transform: rotate(9deg); } h1 { font-size: 18px; font-weight: 800; margin: 0; letter-spacing: -.02em; }
+      main { padding: 0 12px 14px; display: grid; gap: 10px; margin-top: -14px; }
+      .conn { margin-left: auto; font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; }
+      .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; } .dot.ok { background: var(--ok); } .dot.work { background: var(--work); animation: b 1.4s infinite; } .dot.wait { background: var(--wait); } .dot.bad { background: var(--bad); } @keyframes b { 50% { opacity: .4; } }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 15px; display: grid; gap: 11px; }
+      .state { display: flex; gap: 10px; align-items: flex-start; } .state .dot { margin-top: 7px; } .state b { display: block; font-size: 15.5px; } .state span { color: var(--muted); font-size: 13.5px; } .state.wait b { color: var(--wait); }
+      button { font: inherit; font-weight: 650; border-radius: 13px; padding: 10px 15px; cursor: pointer; border: 1px solid var(--line-2); background: var(--card); color: var(--text); } button:hover:not(:disabled) { border-color: var(--muted); } button:disabled { opacity: .55; cursor: not-allowed; }
+      button.primary { background: var(--pop); border-color: var(--pop); color: var(--on-pop); font-size: 16px; padding: 12px 15px; } button.small { padding: 7px 13px; font-size: 14px; }
+      button:focus-visible, a:focus-visible, input:focus-visible { outline: 2.5px solid var(--work); outline-offset: 2px; }
+      label { display: flex; gap: 9px; align-items: center; font-size: 14px; color: var(--muted); cursor: pointer; } input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--pop); margin: 0; }
+      .result { background: var(--soft); border-radius: 13px; padding: 11px 13px; display: grid; gap: 4px; font-size: 14px; } .ok-t { color: var(--ok); font-weight: 650; } .warn-t { color: var(--wait); } .err { color: var(--bad); font-size: 13.5px; } .muted { color: var(--muted); font-size: 13px; margin: 0; }
+      .notice { background: var(--wait-bg); border-radius: 13px; padding: 10px 12px; font-size: 13.5px; margin: 0; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .foot { display: flex; gap: 16px; font-size: 14px; padding: 2px 4px 0; } a { color: var(--work); text-underline-offset: 3px; }
+      details { padding: 0 4px; } details summary { cursor: pointer; font-size: 13px; color: var(--muted); } input[type=text] { width: 100%; padding: 9px 11px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--card); color: var(--text); font: inherit; font-size: 13.5px; margin-top: 7px; }
     </style>
   </head>
   <body>
+    <div class="hd"><svg viewBox="0 0 100 114" aria-hidden="true"><path d="M50 90 38 112h24z" fill="#ffb51c"/><path d="M50 4 94 46 50 98 6 46z" fill="#e8186d"/><path d="M50 4 94 46H50zM50 98 6 46h44z" fill="#ffb51c"/><path d="M50 4 94 46 50 98z" fill="#0b1233" opacity=".1"/><path d="M50 4v94M6 46Q50 13 94 46" fill="none" stroke="#0b1233" stroke-opacity=".36" stroke-width="2.6" stroke-linecap="round"/></svg><h1>JobKite</h1><span class="conn"><span id="cdot" class="dot"></span><span id="ctxt">Checking…</span></span></div>
     <main>
-      <div class="hd"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 3 9 6 6 17l11-3.5zM20 3 6 17M9 6l8 7.5M6 17c-.3 2.2-2.2 1.6-3 4"/></svg></span><h1>JobKite</h1><span class="conn"><span id="cdot" class="dot"></span><span id="ctxt">Checking…</span></span></div>
+      <section class="card">
+        <p id="server" class="notice" hidden></p>
+        <p id="missing" class="notice" hidden></p>
+        <button id="fill" class="primary" type="button">Fill this page</button>
+        <label><input type="checkbox" id="overwrite" /> Also replace what's already typed</label>
+        <div id="result" class="result" hidden></div>
+        <button id="applied" type="button" class="small" hidden>I applied to this job</button>
+        <p class="muted">Green frame = filled, orange = please check. Several steps? Press it on each one. Shortcut: Alt+Shift+F. You press Submit.</p>
+      </section>
       <section class="card" id="live" hidden>
         <div class="state" id="state"><span class="dot"></span><div><b id="stT">…</b><span id="stS"></span></div></div>
         <div class="row"><button class="small" id="liveBtn" type="button"></button><button class="small" id="stopBtn" type="button" hidden>Stop</button></div>
       </section>
-      <p id="server" class="muted" hidden></p>
-      <section class="card">
-        <div class="sec">This page</div>
-        <p id="missing" class="notice" hidden></p>
-        <button id="fill" class="primary" type="button">Fill this page</button>
-        <label><input type="checkbox" id="overwrite" /> Also replace fields that already have text</label>
-        <div id="result" class="result" hidden></div>
-        <button id="applied" type="button" class="small" hidden>Mark this job as applied</button>
-        <p class="muted">Green outline = filled, orange = needs you. For forms with several steps, press Fill on each step. Shortcut: Alt+Shift+F.</p>
-      </section>
-      <div class="foot"><a id="openApp" href="#">Open JobKite</a><a id="openProfile" href="#">Edit profile</a></div>
-      <details><summary>Settings</summary><input id="serverUrl" type="text" placeholder="http://localhost:8000" /></details>
+      <div class="foot"><a id="openApp" href="#">Open JobKite</a><a id="openProfile" href="#">Your profile</a></div>
+      <details><summary>Where JobKite runs</summary><input id="serverUrl" type="text" aria-label="Address of the JobKite app" placeholder="http://localhost:8000" /></details>
     </main>
     <script src="popup.js"></script>
   </body>

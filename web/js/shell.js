@@ -1,10 +1,10 @@
-/* Shell: top bar, router, "applying" pill, search palette, start-up. Three places only: Now, Jobs, Applying. Everything else hangs off the avatar menu. */
+/* Shell: top bar, router, "applying" pill, search (Ctrl K), start-up. Three places only: Now, Jobs, Applying. Everything else is in the menu behind your kite. */
 (() => {
   const { $, $$, esc, I, n, store, bus, api, toast, avatar, BOARD } = FP;
   const L = FP.live, D = FP.data;
-  const ROUTES = [["now", "Now", "radar"], ["jobs", "Jobs", "briefcase"], ["apply", "Applying", "bolt"], ["settings", "Setup", "settings"], ["profile", "Profile", "user"], ["review", "Review new jobs", "sparkle"]];
+  const ROUTES = [["now", "Now", "radar"], ["jobs", "Jobs", "briefcase"], ["apply", "Applying", "bolt"], ["review", "Review new jobs", "sparkle"], ["settings", "Settings", "settings"], ["profile", "Your profile", "user"], ["help", "Help and shortcuts", "help"]];
   const TITLES = Object.fromEntries(ROUTES.map((r) => [r[0], r[1]]));
-  const ALIAS = { "": "now", home: "now", today: "now", dashboard: "now", system: "now", autoapply: "apply", account: "settings" };
+  const ALIAS = { "": "now", home: "now", today: "now", dashboard: "now", system: "now", autoapply: "apply", account: "settings", guide: "help" };
   let current = null;
 
   /* ---------------------------------------------------------------- router */
@@ -12,19 +12,24 @@
     const [name, ...rest] = location.hash.replace(/^#\/?/, "").split("/"); const key = ALIAS[name] ?? name;
     return { name: FP.views[key] ? key : "now", params: rest.map(decodeURIComponent) };
   };
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  function titleOf(name) { const k = FP.newCount?.() || 0; document.title = `${k ? `(${k}) ` : ""}${TITLES[name] || "JobKite"} · JobKite`; try { k ? navigator.setAppBadge?.(k) : navigator.clearAppBadge?.(); } catch {} }
   async function route() {
     const { name, params } = parse(), root = $("#view");
     if (current && current.name !== name) FP.views[current.name]?.unmount?.();
     const same = current && current.name === name && FP.views[name].update;
-    document.body.classList.remove("show-detail"); current = { name, params };
-    $$("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === name || (name === "profile" && a.dataset.nav === "settings") && false));
-    document.title = `${TITLES[name]} · JobKite`;
+    document.body.classList.remove("show-detail"); const um = $("#userMenu"); if (um) um.hidden = true; current = { name, params }; document.body.dataset.onPage = name;
+    $$("[data-nav]").forEach((a) => { const on = a.dataset.nav === name || (name === "review" && a.dataset.nav === "jobs"); a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
+    titleOf(name);
     if (same) return FP.views[name].update(params);
-    root.className = "page" + (FP.views[name].full ? " full" : ""); root.innerHTML = ""; root.style.animation = "none"; void root.offsetWidth; root.style.animation = "";
-    try { await FP.views[name].mount(root, params); }
-    catch (e) { console.error(e); root.innerHTML = `<div class="empty"><div class="art">${I("alert")}</div><h3>This page hit a problem</h3><p>${esc(e.message)}</p><button class="btn" style="margin-top:14px" onclick="location.reload()">Reload</button></div>`; }
-    window.scrollTo(0, 0);
+    let mounted;
+    const swap = () => { document.body.classList.toggle("on-sky", !!FP.views[name].sky); root.className = "page" + (FP.views[name].full ? " full" : ""); root.innerHTML = ""; mounted = FP.views[name].mount(root, params); window.scrollTo(0, 0); };
+    try {
+      if (document.startViewTransition && !calm.matches && !document.hidden && $(".boot") === null) await document.startViewTransition(swap).updateCallbackDone; else swap();
+      await mounted;
+    } catch (e) { console.error(e); root.innerHTML = `<div class="empty"><div class="art">${I("alert")}</div><h3>This page hit a problem</h3><p>${esc(e.message)}</p><button class="btn" style="margin-top:14px" onclick="location.reload()">Reload</button></div>`; }
   }
+  addEventListener("scroll", () => document.body.classList.toggle("scrolled", scrollY > 24), { passive: true });
   FP.go = (path) => { location.hash = "#/" + path; };
   FP.route = () => current;
 
@@ -39,7 +44,7 @@
     const was = stopping && Date.now() - stopping < 15000; box.hidden = false;
     box.innerHTML = `<span class="dot busy"></span><div class="t ellipsis"><b>${was ? "Stopping…" : "Applying"}</b>${cur?.title ? " · " + esc(cur.title) : ""}<small class="ellipsis">${esc([cur?.company, q, last && String(last.text || "").slice(0, 70)].filter(Boolean).join(" · "))}</small></div>
       <a class="btn sm" href="#/apply">Watch</a><button class="btn sm" id="pillStop" ${was ? "disabled" : ""}>Stop</button>`;
-    $("#pillStop").onclick = async () => { stopping = Date.now(); try { await api("/api/autoapply/command", { json: { action: "stop" } }); toast("Stopped this batch. Live auto-apply rests 30 min; use “Pause all” to stop everything.", { kind: "good" }); } catch (e) { toast("Stop failed: " + e.message, { kind: "bad" }); } FP.pollNow(); };
+    $("#pillStop").onclick = async () => { stopping = Date.now(); try { await api("/api/autoapply/command", { json: { action: "stop" } }); toast("Stopped. Automatic applying rests for 30 minutes. “Pause all” stops everything.", { kind: "good" }); } catch (e) { toast("Stop failed: " + e.message, { kind: "bad" }); } FP.pollNow(); };
   }
   function renderBar() {
     const s = L.status || {}, p = L.pipeline || {}, { a, on } = applyState();
@@ -47,17 +52,17 @@
     if (conn) {
       const busy = FP.isBusy() || s.check?.running || on;
       const off = pw && !pw.on;
-      const label = off ? "Paused" : FP.isBusy() ? "Reading boards" : s.check?.running ? "AI is rating" : on ? "Applying" : "On";
+      const label = off ? "Paused" : FP.isBusy() ? "Reading job sites" : s.check?.running ? "Checking jobs" : on ? "Applying" : "On";
       conn.innerHTML = L.ok === false ? `<span class="dot bad"></span><span class="txt">Can't reach the app</span>`
         : `<span class="dot ${off ? "warn" : busy ? "busy" : "ok"}"></span><span class="txt">${label}</span>
-           <button class="btn sm ${off ? "primary" : ""}" id="powerBtn" title="${off ? "Turn reading, AI checks and applying back on" : "Pause everything (Chrome stays open)"}">${off ? "Turn on" : "Pause all"}</button>`;
+           <button class="btn sm ${off ? "primary" : "ghost"}" id="powerBtn" title="${off ? "Turn reading, AI checks and applying back on" : "Pause everything (Chrome stays open)"}">${off ? "Turn on" : "Pause all"}</button>`;
       const pb = $("#powerBtn");
       if (pb) pb.onclick = async () => {
-        try { const st = await api("/api/power", { json: { on: !!off } }); L.system = { ...(L.system || {}), power: st }; toast(st.on ? "System is on" : "Paused: nothing is read, checked or applied. Chrome stays open.", { kind: "good" }); renderBar(); FP.pollNow(); }
+        try { const st = await api("/api/power", { json: { on: !!off } }); L.system = { ...(L.system || {}), power: st }; toast(st.on ? "Everything is on again" : "Paused: nothing is read, checked or applied to. Chrome stays open.", { kind: "good" }); renderBar(); FP.pollNow(); }
         catch (e) { toast("Couldn't switch: " + e.message, { kind: "bad" }); }
       };
     }
-    const cnt = FP.newCount?.() || 0, nj = $("#navJobs"); if (nj) { nj.hidden = !cnt; nj.textContent = cnt > 999 ? "999+" : cnt; }
+    const cnt = FP.newCount?.() || 0, nj = $("#navJobs"); if (nj) { nj.hidden = !cnt; nj.textContent = cnt > 999 ? "999+" : cnt; } if (current) titleOf(current.name);
     const need = (a.parked || []).length + ((a.site || {}).needs_you || 0), na = $("#navApply"); if (na) { na.hidden = !need; na.textContent = need; }
     const fb = $("#fetchBtn"); if (fb) { const busy = FP.isBusy(); fb.innerHTML = busy ? `<span class="spinner"></span><span>Looking…</span>` : `${I("refresh")}<span>Find new jobs</span>`; fb.disabled = busy; }
     renderRunPill();
@@ -70,24 +75,25 @@
     const cur = store.get("theme", null) || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
     document.documentElement.dataset.theme = cur; const b = $("#themeItem"); if (b) b.innerHTML = `${I(cur === "dark" ? "sun" : "moon")} ${cur === "dark" ? "Light mode" : "Dark mode"}`;
   }
+  FP.setTheme = (t) => { store.set("theme", t); theme(); };
   FP.toggleTheme = () => theme((document.documentElement.dataset.theme || "dark") === "dark" ? "light" : "dark");
 
   function buildShell() {
     const tab = (r) => `<a href="#/${r[0]}" data-nav="${r[0]}">${I(r[2])}<span>${r[1]}</span>${r[0] === "jobs" ? '<span class="count" id="navJobs" hidden></span>' : r[0] === "apply" ? '<span class="count warn" id="navApply" hidden></span>' : ""}</a>`;
     document.body.insertAdjacentHTML("afterbegin", `<div class="topload" id="topload"><i></i></div>
       <header class="bar">
-        <a class="brand" href="#/now"><span class="logo"><svg viewBox="0 0 24 24"><path d="M20 3 9 6 6 17l11-3.5zM20 3 6 17M9 6l8 7.5M6 17c-.3 2.2-2.2 1.6-3 4"/></svg></span><span>JobKite</span></a>
+        <a class="brand" href="#/now"><span class="logo">${FP.KITE}</span><span>JobKite</span></a>
         <nav class="tabs" aria-label="Main">${ROUTES.slice(0, 3).map(tab).join("")}</nav>
         <span class="sp"></span>
         <span class="conn" id="conn"></span>
         <button class="btn ghost sm searchbtn" id="cmdkBtn" aria-label="Search">${I("search")}<span class="kbd">Ctrl K</span></button>
-        <div class="menu"><button class="btn primary sm fetchbtn" id="fetchBtn"></button></div>
-        <div class="menu"><button class="btn ghost icon-only sm" id="userBtn" aria-label="Account" style="width:34px;padding:0"><span id="userAv"></span></button>
+        <div class="menu"><button class="btn sm fetchbtn" id="fetchBtn"></button></div>
+        <div class="menu"><button class="btn ghost icon-only sm" id="userBtn" aria-label="Menu" aria-haspopup="true"><span id="userAv"></span></button>
           <div class="menu-panel" id="userMenu" hidden>
-            <div style="padding:8px 12px 6px"><b id="userName" class="ellipsis" style="display:block">…</b><span class="faint xs">Signed in</span></div>
-            <a href="#/settings">${I("settings")} Settings &amp; keys</a><a href="#/profile">${I("user")} Your profile</a>
-            <div style="padding:6px 12px"><label class="field" style="gap:4px"><span class="xs">Fetch range</span><select class="select sm" id="fetchRange"><option value="latest">Since last fetch</option><option value="1">Past hour</option><option value="3">Past 3 hours</option><option value="24">Past 24 hours</option><option value="all">All 7 days</option></select></label></div>
-            <button class="mi" id="themeItem"></button><button class="mi" id="logoutItem">${I("logout")} Sign out</button></div></div>
+            <div style="padding:8px 12px 6px"><b id="userName" class="ellipsis" style="display:block">…</b><span class="faint xs" id="userSub"></span></div>
+            <a href="#/settings">${I("settings")} Settings</a><a href="#/profile">${I("user")} Your profile</a><a href="#/help">${I("help")} Help and shortcuts</a>
+            <div style="padding:6px 12px"><label class="field" style="gap:4px"><span class="xs">“Find new jobs” looks back</span><select class="select sm" id="fetchRange"><option value="latest">To the last time</option><option value="1">Past hour</option><option value="3">Past 3 hours</option><option value="24">Past 24 hours</option><option value="all">All 7 days</option></select></label></div>
+            <button class="mi" id="themeItem"></button><button class="mi" id="soundItem"></button><button class="mi" id="logoutItem">${I("logout")} Sign out</button></div></div>
       </header>
       <div id="banners"></div><main id="view" class="page"></main>
       <div class="runpill" id="runpill" hidden></div><div class="toasts" id="toasts" aria-live="polite"></div>`);
@@ -97,6 +103,7 @@
     $("#userBtn").onclick = (e) => { e.stopPropagation(); $("#userMenu").hidden = !$("#userMenu").hidden; };
     document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) $("#userMenu").hidden = true; else if (e.target.closest("#userMenu a")) $("#userMenu").hidden = true; });
     $("#logoutItem").onclick = async () => { try { await api("/api/auth/logout", { method: "POST" }); } catch {} location.href = "/login"; };
+    const snd = () => { $("#soundItem").innerHTML = `${I(FP.sound.on() ? "sound" : "mute")} Sounds: ${FP.sound.on() ? "on" : "off"}`; }; $("#soundItem").onclick = (e) => { e.stopPropagation(); FP.sound.set(!FP.sound.on()); snd(); }; snd();
     theme();
   }
 
@@ -108,7 +115,8 @@
     document.body.appendChild(ov); const q = $("#pq"), res = $("#pres"); q.focus(); let items = [], sel = 0;
     const cmds = [
       ...ROUTES.map((r) => ({ g: "Go to", t: r[1], i: r[2], run: () => FP.go(r[0]) })),
-      { g: "Do", t: "Find new jobs now", i: "refresh", run: () => FP.startFetch() }, { g: "Do", t: "Show only new jobs", i: "sparkle", run: () => { store.set("jobs.view", "new"); FP.go("jobs"); } },
+      { g: "Do", t: "Find new jobs now", i: "refresh", run: () => FP.startFetch() }, { g: "Do", t: "Show only new jobs", i: "sparkle", run: () => FP.go("jobs/new") },
+      { g: "Do", t: "Open your shortlist", i: "keep", run: () => FP.go("jobs/shortlist") }, { g: "Do", t: "Copy the AI setup prompt", i: "copy", run: () => FP.go("help/prompt") },
       { g: "Do", t: "Switch light / dark", i: "sun", run: FP.toggleTheme },
     ];
     const build = () => {
@@ -127,9 +135,8 @@
   document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#palette") ? $("#palette").remove() : FP.palette(); } });
 
   /* ---------------------------------------------------------------- start-up */
-  const LOGO = FP.KITE;
   FP.start = async () => {
-    const boot = document.createElement("div"); boot.className = "boot"; boot.innerHTML = `<div class="boot-in"><div class="logo">${LOGO}</div><div class="muted" id="bootSub">Starting up…</div></div>`; document.body.appendChild(boot);
+    const boot = document.createElement("div"); boot.className = "boot"; boot.innerHTML = `<div class="boot-in">${FP.KITE}<div id="bootSub">Starting up…</div></div>`; document.body.appendChild(boot);
     buildShell();
     try {
       await api("/api/health", { quiet: true }); D.me = await api("/api/me", { quiet: true });
@@ -137,13 +144,13 @@
       FP.jobsLoading = true;   // the job list builds in the background (up to ~50 s after a restart): the app opens at once
       FP.loadJobs().catch((e) => toast(`Couldn't load the job list: ${e.message}`, { kind: "bad" })).finally(() => { FP.jobsLoading = false; bus.emit("jobs", { reason: "load" }); });
     } catch (e) { $("#bootSub").innerHTML = `Couldn't reach the app: ${esc(e.message)}<br><button class="btn" style="margin-top:14px" onclick="location.reload()">Try again</button>`; return; }
-    const u = (D.me || {}).user || {}; $("#userName").textContent = u.username || "Account"; $("#userAv").innerHTML = avatar(u.username || "U", "sm");
-    const me = D.me || {}, setup = me.setup || {}, missing = [!setup.ai_key && "an AI key (free from Groq)", !setup.resume && "your resume"].filter(Boolean);
-    if (me.demo) $("#banners").innerHTML = `<div class="demo-bar"><b>Demo.</b> Every person, company and job here is invented, and nothing is sent anywhere. To use it for real, close this and start JobKite without <code>--demo</code>.</div>`;
+    const me = D.me || {}, u = me.user || {}; $("#userName").textContent = me.name || u.username || "You"; $("#userSub").textContent = me.local ? "On this computer" : "Signed in"; $("#logoutItem").hidden = !!me.local && !u.has_password; $("#userAv").innerHTML = avatar(u.username || "you", "sm");
+    const setup = me.setup || {}, missing = [!setup.ai_key && "an AI key (free from Groq)", !setup.resume && "your resume"].filter(Boolean);
+    if (me.demo) $("#banners").innerHTML = `<div class="demo-bar"><b>Demo.</b> Every person, company and job here is invented<span class="long">, and nothing is sent anywhere. To use it for real, close this and start JobKite without <code>--demo</code></span>.</div>`;
     else if (missing.length) $("#banners").innerHTML = `<div style="max-width:var(--max);margin:16px auto 0;padding:0 20px"><div class="notice warn">${I("alert")}<div class="grow"><b>One more step:</b> add ${missing.join(" and ")} so the AI can pick the jobs that fit you.</div><a class="btn sm" href="/setup">Finish setup</a></div></div>`;
     else api("/api/setup", { quiet: true }).then((s) => {   // how much of the system is switched on; gone at 100%
       if (s.percent >= 100 || !$("#conn")) return;
-      const a = document.createElement("a"); a.className = "chip"; a.href = "/setup"; a.title = "See what else can be switched on"; a.textContent = `${s.percent}% switched on`;
+      const a = document.createElement("a"); a.className = "chip pctchip"; a.href = "/setup"; a.title = "See what else can be switched on"; a.textContent = `${s.percent}% switched on`;
       $("#conn").before(a);
     }).catch(() => {});
     if (me.extension_token && FP.hasExtension()) FP.toExtension({ type: "jf-set-token", token: me.extension_token }).catch(() => {});

@@ -1,0 +1,10 @@
+name: An idea
+description: Something that would save you time while looking for work.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do that you can't do now?
+    validations:
+      required: true

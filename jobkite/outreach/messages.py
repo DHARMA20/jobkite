@@ -43,13 +43,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "email_subject": "Application - {role}",
     "email_body": (
         "Hi {name},\n\n"
-        "I saw the {role} opening at {company} and would like to apply. I am a {headline} and I work with {skills}.\n\n"
+        "I saw the {role} opening at {company} and would like to apply. I am {who}. My main skills are {skills}.\n\n"
         "{availability} Please find my resume attached.\n\n"
         "Regards,\n{my_name}\n{phone}\n{email}\nPortfolio: {portfolio}\nGitHub: {github}\nLinkedIn: {linkedin}"
     ),
     "whatsapp_body": (
-        "Hi {name}, I'm {first_name}, a {headline}. I saw the {role} opening at {company} and would like to apply. "
-        "I work with {skills}. Can I share my resume?\n{linkedin}"
+        "Hi {name}, this is {first_name}. I'm {who}. I saw the {role} opening at {company} and would like to apply. "
+        "My main skills are {skills}. Can I share my resume?\n{linkedin}"
     ),
     "attach_resume": True,
     "show_draft": True,  # show the draft before sending; turned off with "don't show again"
@@ -60,7 +60,9 @@ PLACEHOLDERS = {
     "role": "job title",
     "company": "company name",
     "skills": "your skills this job asks for (up to 3)",
-    "headline": "who you are, e.g. \'staff nurse, 4 years\' (Settings)",
+    "who": "who you are, e.g. 'a staff nurse with 4 years of experience'",
+    "headline": "the short line about you, e.g. 'Staff nurse, 4 years' (Settings)",
+    "availability": "when you can join, from your profile",
     "my_name": "your full name",
     "first_name": "your first name",
     "phone": "your phone",
@@ -227,7 +229,9 @@ def _skills_for(job: dict[str, Any]) -> str:
         if not any(skill.lower() in p.lower() or p.lower() in skill.lower() or
                    {skill, p} <= {"SQL", "PostgreSQL", "MySQL"} for p in picks):
             picks.append(skill)
-    picks = picks[:3] or list(candidate.load_profile().skills)[:3] or ["the work described"]   # only skills this person really has
+    picks = picks[:3] or list(candidate.load_profile().skills)[:3]   # only skills this person really has
+    if not picks:
+        return ""   # `render` leaves the sentence out
     return picks[0] if len(picks) == 1 else ", ".join(picks[:-1]) + " and " + picks[-1]
 
 
@@ -239,7 +243,30 @@ def _first_name(full: str) -> str:
 def _headline() -> str:
     from jobkite.core import users
 
-    return users.prefs().get("headline") or "candidate"
+    return str(users.prefs().get("headline") or "").strip()
+
+
+def _who() -> str:
+    """The headline as part of a sentence: "Staff nurse, 4 years" -> "a staff nurse with 4 years of experience". "" when nothing is known."""
+    from jobkite.core import users
+
+    head, _, rest = _headline().rstrip(" .").partition(",")
+    if not head.strip():
+        jobs = applicant.load_profile().get("experience") or []
+        head = str((jobs[0] or {}).get("title") or "") if jobs else ""
+    words = head.split()
+    if not words:
+        return ""
+    names = {w.lower() for s in users.prefs().get("skills") or [] for w in str(s).split()}
+    if any(w[:1].islower() for w in words[1:]) or len(words) == 1:   # "Data analyst" -> "data analyst"; "Java Developer", "AI engineer" keep their capitals
+        if words[0][1:].islower() and words[0].lower() not in names:
+            words[0] = words[0].lower()
+    first, rest = words[0], rest.strip()
+    vowel = bool(re.match(r"[AEFHILMNORSX](?=[A-Z0-9/.&-]|$)", first) if re.match(r"[A-Z](?=[A-Z0-9/.&-]|$)", first) else re.match(r"(?i)(?!uni|use|usu|eu|one)[aeiou]|8|11|18", first))
+    out = f"{'an' if vowel else 'a'} {' '.join(words)}"
+    if re.match(r"\d", rest):
+        return f"{out} with {rest}" + (" of experience" if re.fullmatch(r"[\d.]+\s*\+?\s*(?:years?|yrs?|months?)", rest, re.I) else "")
+    return f"{out}, {rest}" if rest else out
 
 
 def values(job: dict[str, Any], person: str = "") -> dict[str, str]:
@@ -251,7 +278,8 @@ def values(job: dict[str, Any], person: str = "") -> dict[str, str]:
         "role": clean_role(job.get("title", "")),
         "company": contacts.resolve_company(job) or job.get("company") or "your company",
         "skills": _skills_for(job),
-        "headline": _headline(),
+        "headline": _headline() or "candidate",
+        "who": _who(),
         "my_name": " ".join(x for x in [me.get("first_name"), me.get("last_name")] if x) or me.get("full_name", ""),
         "first_name": me.get("first_name", ""),
         "phone": phone,
@@ -264,8 +292,21 @@ def values(job: dict[str, Any], person: str = "") -> dict[str, str]:
     }
 
 
+def _part(text: str, vals: dict[str, str]) -> str:
+    """One sentence with its blanks filled; "" when something it needs isn't known ("GitHub: " with nothing after it)."""
+    keys = [k for k in re.findall(r"\{(\w+)\}", text) if k in vals]
+    return "" if any(not str(vals[k]).strip() for k in keys) else re.sub(r"\{(\w+)\}", lambda m: str(vals.get(m.group(1), m.group(0))), text)
+
+
 def render(template: str, vals: dict[str, str]) -> str:
-    out = re.sub(r"\{(\w+)\}", lambda m: vals.get(m.group(1), m.group(0)), template or "")
+    """Fill the template. The page shows the same text (`fill` in web/js/outreach.js)."""
+    lines = []
+    for line in (template or "").replace("{availability}", vals.get("availability", "")).split("\n"):
+        parts = [_part(p, vals) for p in re.split(r"(?<=[.!?])\s+", line)]
+        if line.strip() and not any(parts):
+            continue   # nothing left of this line
+        lines.append(" ".join(p for p in parts if p))
+    out = "\n".join(lines)
     return re.sub(r"\n{3,}", "\n\n", re.sub(r"\n[ \t]+", "\n", re.sub(r"[ \t]+\n", "\n", out))).strip()
 
 

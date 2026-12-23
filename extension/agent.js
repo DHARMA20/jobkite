@@ -245,31 +245,31 @@
       document.documentElement.appendChild(host);
     }
     const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    const accent = waiting ? "#f2b246" : "#6ea0ff";
+    const accent = waiting ? "#f4b751" : "#7ea6ff";
     const min = host.dataset.min === "1";
     host.shadowRoot.innerHTML = `
       <style>
         *{box-sizing:border-box}
-        .box{font:13.5px/1.45 system-ui,"Segoe UI",sans-serif;background:#151820;color:#eef0f4;border:1px solid #2a3040;border-radius:${min ? "999px" : "18px"};
+        .box{font:13.5px/1.45 system-ui,"Segoe UI",sans-serif;background:#111a31;color:#eef3ff;border:1px solid #24324f;border-radius:${min ? "16px" : "20px"};
              width:${min ? "auto" : "300px"};box-shadow:0 14px 40px rgba(0,0,0,.5);overflow:hidden}
         .hd{display:flex;align-items:center;gap:9px;padding:${min ? "8px 8px 8px 14px" : "12px 10px 4px 14px"}}
         .dot{width:9px;height:9px;border-radius:50%;background:${accent};animation:p 1.6s infinite;flex:none}
         @keyframes p{50%{opacity:.4}}
         .name{font-weight:700;letter-spacing:-.01em}
         .sp{flex:1}
-        .min{border:0;background:none;color:#8a90a0;cursor:pointer;font:700 16px/1 inherit;padding:3px 8px;border-radius:8px}
-        .min:hover{background:#232838;color:#fff}
+        .min{border:0;background:none;color:#93a3c7;cursor:pointer;font:700 16px/1 inherit;padding:3px 8px;border-radius:9px}
+        .min:hover{background:#18233f;color:#fff} .kt{width:20px;height:23px;flex:none;transform:rotate(9deg)}
         .bd{padding:2px 14px 14px;display:${min ? "none" : "grid"};gap:12px}
-        .msg{color:#c9cfdb;word-break:break-word;font-size:14px}
+        .msg{color:#c3cfea;word-break:break-word;font-size:14px}
         .row{display:flex;gap:6px;flex-wrap:wrap}
-        button.a{font:inherit;font-weight:600;font-size:13px;border:1px solid #3a4153;border-radius:999px;padding:6px 14px;cursor:pointer;background:#1d2230;color:#eef0f4}
-        button.a:hover{border-color:#8a90a0}
-        button.go{background:#eef0f4;border-color:#eef0f4;color:#0d0f13}
-        button.stop{color:#ff6b75;border-color:#4a2a30;background:transparent}
+        button.a{font:inherit;font-weight:600;font-size:13px;border:1px solid #3a4a6d;border-radius:12px;padding:7px 14px;cursor:pointer;background:#18233f;color:#eef3ff}
+        button.a:hover{border-color:#93a3c7}
+        button.go{background:#ff5c9a;border-color:#ff5c9a;color:#2a0414}
+        button.stop{color:#ff8a70;border-color:#4b2b35;background:transparent}
         button:focus-visible{outline:2px solid #6ea0ff;outline-offset:2px}
       </style>
       <div class="box" role="status" aria-live="polite">
-        <div class="hd"><span class="dot"></span><span class="name">${min ? esc(String(text || "JobKite").slice(0, 38)) : waiting ? "JobKite needs you" : "JobKite is applying"}</span><span class="sp"></span>
+        <div class="hd"><svg class="kt" viewBox="0 0 100 114"><path d="M50 90 38 112h24z" fill="#ffb51c"/><path d="M50 4 94 46 50 98 6 46z" fill="#e8186d"/><path d="M50 4 94 46H50zM50 98 6 46h44z" fill="#ffb51c"/></svg><span class="dot"></span><span class="name">${min ? esc(String(text || "JobKite").slice(0, 38)) : waiting ? "JobKite needs you" : "JobKite is applying"}</span><span class="sp"></span>
           <button class="min" data-a="min" aria-label="${min ? "Expand" : "Minimize"}">${min ? "+" : "-"}</button></div>
         <div class="bd"><div class="msg">${esc(text)}</div>
           <div class="row">${waiting ? '<button class="a go" data-a="continue">Continue</button><button class="a" data-a="skip">Skip job</button>' : ""}<button class="a stop" data-a="stop">Stop</button></div></div>

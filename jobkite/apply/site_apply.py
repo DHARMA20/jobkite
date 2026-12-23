@@ -285,6 +285,8 @@ def _close_lingering() -> None:
     import os
     me = os.getpid()
     keep_cdp = os.environ.get("APPLYBOT_CDP", "0") == "1"
+    if sys.platform != "win32":
+        return
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-Command",
                               "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { $_.CommandLine -match 'scripts.apply_site' } | "

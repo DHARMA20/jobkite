@@ -30,7 +30,7 @@ Recommended: **Zero Trust → Access → Applications** → add `jobs.<your-doma
 ## A. Run on your PC (Windows)
 1. `winget install --id Cloudflare.cloudflared`, then once: `cloudflared service install <TOKEN>`
    (the tunnel then starts with Windows).
-2. Start the app: `python main.py` (or `scripts\start_public.bat`). Keep the PC awake.
+2. Start the app: double-click `start.bat` (or `scripts\start_public.bat`, which starts the tunnel too). Keep the PC awake.
 
 ### Keep it running all the time (PC)
 Run `scripts\run_forever.cmd`: it starts the app and starts it again within 5 s if it ever stops (create
@@ -45,16 +45,16 @@ Tunnel above (an address to reach the PC from your phone); Telegram alerts need 
 1. Sign up at https://cloud.oracle.com (Always Free). **Compute → Instances → Create**: image
    **Ubuntu 24.04**, shape **Ampere A1** (2 OCPU, 12 GB is plenty). If it says "out of capacity", try
    another availability domain or later. Save the SSH key it gives you.
-2. Copy the project to the VM (from your PC, in the project folder):
-   `scp -i <key> -r main.py jobkite web extension deploy docs requirements.txt .env.example ubuntu@<VM-IP>:~/jobkite/`
-   To bring your existing accounts too, also copy `users` and `.env`.
-3. On the VM: `ssh -i <key> ubuntu@<VM-IP>`, then
-   `cd ~/jobkite && bash deploy/setup_server.sh <TUNNEL_TOKEN>`
+2. Sign in to the VM and get the code: `ssh -i <key> ubuntu@<VM-IP>`, then
+   `git clone https://github.com/Rugvedrc/jobkite.git ~/jobkite`.
+   To bring your existing accounts too, copy them from your PC (in the project folder):
+   `scp -i <key> -r users .env ubuntu@<VM-IP>:~/jobkite/`
+3. On the VM: `cd ~/jobkite && bash deploy/setup_server.sh <TUNNEL_TOKEN>`
 4. Edit `~/jobkite/.env` (Google client ID etc.), then `sudo systemctl restart jobkite`.
 5. Open `https://jobs.<your-domain>` and sign in.
 
 Day to day: logs `journalctl -u jobkite -f` · restart `sudo systemctl restart jobkite` ·
-after copying new code `bash deploy/update.sh` · backups: daily in `~/jobkite-backups` (14 days).
+newest version `bash deploy/update.sh` · backups: daily in `~/jobkite-backups` (14 days).
 
 If LinkedIn shows "rate-limiting this computer" for hours on the VM, its cloud IP is blocked: the other
 boards keep working; run the app on your PC (option A) if LinkedIn matters most.

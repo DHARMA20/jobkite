@@ -5,7 +5,7 @@ dashboard call has to parse) and are written to users/<id>/archive/jobs_<date>.j
 the files stay on this computer and are searched only when asked (`search`). What the dashboard needs from them is
 kept as tiny per-day counts in archive/stats.json, so numbers and charts do not change.
 
-Never archived: jobs you applied to or contacted, and jobs the AI has not rated yet.
+Never archived: jobs you applied to, contacted or shortlisted, and jobs the AI has not rated yet.
 """
 
 from __future__ import annotations
@@ -121,10 +121,11 @@ def _local_day(iso: str | None) -> str | None:
 def run(days: int = ARCHIVE_AFTER_DAYS, dry_run: bool = False) -> dict[str, Any]:
     """Move jobs first seen more than `days` days ago out of the live cache. Returns what was (or would be) moved."""
     from jobkite.apply import applicant
-    from jobkite.jobs import apify_jobs, llm_filter, visited
+    from jobkite.jobs import apify_jobs, llm_filter, shortlist, visited
     from jobkite.outreach import messages as outreach
     from jobkite.server import _normalize_job
 
+    saved = shortlist.load()
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     apps = applicant.applications()
     contacted = {e.get("uid") for e in outreach.log() if e.get("ok")}
@@ -139,7 +140,7 @@ def run(days: int = ARCHIVE_AFTER_DAYS, dry_run: bool = False) -> dict[str, Any]
                 keep.append(j)
                 continue
             uid = visited.uid(j)
-            if uid in apps or uid in contacted:
+            if uid in apps or uid in contacted or uid in saved:
                 keep.append(j)
                 continue
             v = llm_filter.cached_verdict(_normalize_job(j))

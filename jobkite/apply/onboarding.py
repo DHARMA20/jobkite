@@ -50,7 +50,7 @@ languages: spoken languages, only if listed."""
 
 
 def _pdf_text(data: bytes) -> str:
-    import fitz  # PyMuPDF
+    import pymupdf as fitz  # PyMuPDF
 
     with fitz.open(stream=data, filetype="pdf") as doc:
         return "\n".join(page.get_text() for page in doc).replace("⁠", "").replace("\xa0", " ")

@@ -1,21 +1,24 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Privacy Policy · JobKite</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237c6cff'/%3E%3Cstop offset='1' stop-color='%2335d0ff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath transform='translate(4 4)' d='M20 3 9 6 6 17l11-3.5zM20 3 6 17M9 6l8 7.5M6 17c-.3 2.2-2.2 1.6-3 4' fill='none' stroke='white' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E" />
-    <script>try{var t=JSON.parse(localStorage.getItem("fp.theme"));if(t)document.documentElement.dataset.theme=t;else if(matchMedia("(prefers-color-scheme: light)").matches)document.documentElement.dataset.theme="light"}catch(e){}</script>
+    <link rel="icon" href="/static/icons/kite.svg" type="image/svg+xml" />
+    <link rel="preload" href="/static/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <script>try{var t=JSON.parse(localStorage.getItem("fp.theme"));document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>
     <link rel="stylesheet" href="/static/css/app.css" />
   </head>
   <body>
-    <main class="doc"><div class="row between" style="margin-bottom:6px"><a class="logo" href="/" aria-label="JobKite" style="width:34px;height:34px"><svg viewBox="0 0 24 24"><path d="M20 3 9 6 6 17l11-3.5zM20 3 6 17M9 6l8 7.5M6 17c-.3 2.2-2.2 1.6-3 4"/></svg></a></div>
-      <p><a href="/">← Back to JobKite</a></p>
+    <main class="doc"><a class="brand" href="/"><img src="/static/icons/kite.svg" width="38" height="38" alt=""><span>JobKite</span></a>
       <h1>Privacy Policy</h1>
       <p class="faint small">Version <span class="v-version"></span>. Operated by <b class="v-operator"></b>
         (contact: <a class="v-contact"></a>).</p>
 
-      <p>JobKite is a private, invite-only job-search assistant. This policy explains what personal data it
+      <p><b>If you run JobKite on your own computer, you are the operator.</b> Your data stays in the app's <code>users</code> folder
+        on that computer, there is no JobKite server, and the makers of JobKite receive nothing. What leaves your computer is only
+        what section 3 lists, sent to services you connected yourself.</p>
+      <p>JobKite can also be run by one person for a few invited people. For them, this policy explains what personal data it
         stores, why, who it is shared with, and your rights under India's Digital Personal Data Protection Act, 2023
         (DPDP Act). "We" means the operator named above; "you" means a member with an account.</p>
 
@@ -26,7 +29,7 @@
           (if you use a password), when you accepted these terms</td><td>To sign you in and keep your data separate from other members</td></tr>
         <tr><td>Profile and resume: name, contact details, education, skills, experience, the answers you save for
           application forms, your resume file</td><td>To match jobs to you, fill application forms and write messages <b>when you ask it to</b></td></tr>
-        <tr><td>Your API keys (Groq, Apify, Gmail app password, Serper)</td><td>To run the services you connect, with your own accounts. Stored encrypted; never shown to anyone, including the operator, in readable form through the app</td></tr>
+        <tr><td>Your keys (Groq, NVIDIA, Apify, Gmail app password, Telegram bot token)</td><td>To run the services you connect, with your own accounts. Stored encrypted; never shown to anyone, including the operator, in readable form through the app</td></tr>
         <tr><td>Job-search data: job listings found for you, AI results, jobs you opened, applications you tracked,
           messages you sent and their log</td><td>To show your job list, dashboard and history</td></tr>
         <tr><td>Session cookie and the browser extension's token</td><td>To keep you signed in (essential; no tracking or advertising cookies)</td></tr>
@@ -43,11 +46,12 @@
       <h2>3. Who data is shared with (processors)</h2>
       <p>Only what each step needs is sent, and only when that feature runs:</p>
       <ul>
-        <li><b>Groq</b> (AI): job descriptions and a summary of your profile/skills, to judge fit and draft answers or messages.</li>
+        <li><b>The AI you connect</b> (Groq, NVIDIA, or a model on your own computer): job descriptions, your resume text, your profile and your answers in the setup, to judge fit, build your profile and draft answers or messages. With a model on your own computer this stays there.</li>
         <li><b>Apify</b> (with your key): search keywords and cities, to fetch job listings.</li>
         <li><b>Google</b>: sign-in (Google Identity Services); Gmail, if you connect your own Gmail to send emails you approve.</li>
         <li><b>Serper / DuckDuckGo</b>: company names, to find public contact pages.</li>
-        <li><b>Cloudflare</b>: carries the encrypted connection between your browser and this app.</li>
+        <li><b>Telegram</b>, if you connect a bot: the jobs that fit you, sent to your own chat.</li>
+        <li><b>Cloudflare</b>, if you set up the cloud part: your search settings, a short summary of you, the jobs it found, your AI keys and your bot token, in your own Cloudflare account. If somebody runs JobKite for you, Cloudflare also carries the encrypted connection to it.</li>
         <li><b>Job sites and employers</b>: when <i>you</i> apply or send a message, the details you choose are sent to them.</li>
       </ul>
       <p>These providers have their own privacy policies. Some process data outside India.</p>

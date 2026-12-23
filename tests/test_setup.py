@@ -58,3 +58,19 @@ def test_cloud_log_hides_secrets(monkeypatch):
     monkeypatch.setitem(setup_api.CLOUD, "log", [])
     setup_api._say("token 123456789:" + "A" * 35 + " key gsk_abc123")
     assert "gsk_" not in setup_api.CLOUD["log"][0] and "AAAA" not in setup_api.CLOUD["log"][0]
+
+
+def test_signed_in_sites_are_counted(monkeypatch):
+    """The Chrome part is complete when every chosen site is signed in (it once counted something else and never reached 100 %)."""
+    from jobkite.outreach import messages, telegram_bot
+
+    monkeypatch.setattr(users, "prefs", lambda: {"onboarded": True})
+    for obj, name in ((users, "has_ai"), (setup_api, "_knows_you"), (setup_api, "_has_cloud"), (messages, "email_configured"), (telegram_bot, "_token"), (telegram_bot, "chat_id")):
+        monkeypatch.setattr(obj, name, lambda: True)
+    need = [b for b, login in setup_api.PLATFORMS.items() if login]
+    st = {"extension": "1.0", "platforms_chosen": True, "logins": {b: {"ok": True} for b in need}}
+    assert set(setup_api._parts(st).values()) == {1.0}
+    st["logins"] = {b: {"ok": i < 2} for i, b in enumerate(need)}
+    assert setup_api._parts(st)["hands"] == pytest.approx(0.4 + 0.6 * 2 / len(need))
+    st["extension"] = ""
+    assert setup_api._parts(st)["hands"] == 0

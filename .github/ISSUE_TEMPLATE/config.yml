@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Setting it up
+    url: https://github.com/Rugvedrc/jobkite#set-it-up
+    about: Three ways, one of them is a prompt that lets your AI do it.
+  - name: Something doesn't work
+    url: https://github.com/Rugvedrc/jobkite#troubleshooting
+    about: The usual causes, and a report you can give to any AI.

@@ -381,6 +381,10 @@ def get_contacts(job: dict[str, Any], refresh: bool = False) -> dict[str, Any]:
     Web search may be blocked; guessed contacts (from the company's domain) are
     still returned in that case, with the search problem in "search_error".
     """
+    from jobkite import demo
+
+    if demo.on():   # invented companies: nothing is searched
+        return demo.contacts(job)
     jd = from_description(job)
     result: dict[str, Any] = {
         "from_description": jd, "company": None, "guessed": None, "status": "ok",

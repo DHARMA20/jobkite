@@ -1,0 +1,32 @@
+name: A wrong decision
+description: It kept a job that doesn't fit, or dropped one that does. These reports improve the filter the most.
+labels: [bug]
+body:
+  - type: textarea
+    id: post
+    attributes:
+      label: The text of the job post
+      description: Without anyone's name, phone number or e-mail address.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: want
+    attributes:
+      label: What you asked for
+      placeholder: Accountant, 2 to under 5 years, Pune
+    validations:
+      required: true
+  - type: input
+    id: said
+    attributes:
+      label: What JobKite decided, and its reason
+      placeholder: "Dropped: asks for 5 years"
+    validations:
+      required: true
+  - type: input
+    id: right
+    attributes:
+      label: What would be right, and why
+    validations:
+      required: true

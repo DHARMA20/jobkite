@@ -5,12 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>JobKite</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2317181c'/%3E%3Cpath transform='translate(4 4)' d='M20 3 9 6 6 17l11-3.5zM20 3 6 17M9 6l8 7.5M6 17c-.3 2.2-2.2 1.6-3 4' fill='none' stroke='white' stroke-width='1.9' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <link rel="icon" type="image/svg+xml" href="/static/icons/kite.svg" />
+    <link rel="manifest" href="/static/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/static/icons/kite-180.png" />
+    <meta name="theme-color" content="#7fc3ff" />
+    <link rel="preload" href="/static/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin />
     <script>try{var t=JSON.parse(localStorage.getItem("fp.theme"));document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>
     <link rel="stylesheet" href="/static/css/app.css" />
   </head>
   <body>
     <script src="/static/js/core.js"></script>
+    <script src="/static/js/kite.js"></script>
     <script src="/static/js/shell.js"></script>
     <script src="/static/js/ui.js"></script>
     <script src="/static/js/now.js"></script>
@@ -19,6 +24,7 @@
     <script src="/static/js/review.js"></script>
     <script src="/static/js/apply.js"></script>
     <script src="/static/js/settings.js"></script>
+    <script src="/static/js/help.js"></script>
     <script>FP.start();</script>
   </body>
 </html>

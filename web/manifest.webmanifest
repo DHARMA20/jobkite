@@ -1,0 +1,15 @@
+{
+  "name": "JobKite",
+  "short_name": "JobKite",
+  "description": "Finds the jobs that fit you, on your own computer.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#cfe8ff",
+  "theme_color": "#7fc3ff",
+  "icons": [
+    { "src": "/static/icons/kite.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/static/icons/kite-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/static/icons/kite-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/static/icons/kite-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

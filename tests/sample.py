@@ -31,7 +31,7 @@ def profile() -> dict:
 
 def resume_pdf(path: Path) -> str:
     """This person's resume as a PDF; its text."""
-    import fitz
+    import pymupdf as fitz
 
     m = me()
     lines = [m["resume"]["name"], *(f"{e['title']}, {e['employer']} ({e['dates']})\n" + "\n".join(e["bullets"]) for e in m["experience"]),

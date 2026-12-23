@@ -23,12 +23,12 @@ from fastapi.staticfiles import StaticFiles
 from jobkite import demo
 from jobkite.apply import applicant
 from jobkite.outreach import contacts
-from jobkite.jobs import dashboard
+from jobkite.jobs import candidate, dashboard
 from jobkite.jobs import live_poller, llm_filter
 from jobkite.outreach import messages as outreach
 from jobkite.core import search_config as cfg
 from jobkite.core import users
-from jobkite.jobs import visited
+from jobkite.jobs import shortlist, visited
 from jobkite.outreach import websearch
 from jobkite.jobs.apify_jobs import fetch_latest_jobs, load_cache, load_cache_shared
 from jobkite.jobs.ranker import strip_html
@@ -39,6 +39,11 @@ faulthandler.enable(open(ROOT / "crash.log", "a", encoding="utf-8"), all_threads
 STATIC = ROOT / "web"
 
 app = FastAPI(title="JobKite")
+
+
+@app.exception_handler(candidate.NoResume)
+async def _no_resume(_request: Request, _exc: Exception) -> JSONResponse:
+    return JSONResponse({"detail": "Add your resume first: Settings, Your resume."}, status_code=409)
 class _FreshStatic(StaticFiles):
     """Static files with Cache-Control: no-cache: the browser asks every time (a cheap 304 when unchanged) instead of
     showing a stale page/stylesheet after an update (Nov 6 2026: new HTML with the old CSS looked broken)."""
@@ -505,11 +510,34 @@ def _collapse_duplicates(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [job for i, job in enumerate(jobs) if i not in hidden]
 
 
+def _recent(jobs: list[dict[str, Any]]) -> tuple[list[list[int]], dict[str, int]]:
+    """What was read lately, for the home page: [read, kept, dropped] for each of the last 72 hours (0 = this hour), and why jobs were
+    dropped in the last 24."""
+    now, hours, why = time.time(), [[0, 0, 0] for _ in range(72)], Counter()
+    for j in jobs:
+        try:
+            age = (now - datetime.fromisoformat(str(j.get("first_seen") or "").replace("Z", "+00:00")).timestamp()) / 3600
+        except ValueError:
+            continue
+        if not 0 <= age < 72:
+            continue
+        row = hours[int(age)]
+        row[0] += 1
+        if j["status"] == "keep":
+            row[1] += 1
+        elif j["status"] == "reject":
+            row[2] += 1
+            if age < 24:
+                why[j.get("ai_category") or "other"] += 1
+    return hours, dict(why.most_common())
+
+
 def _pack(payload: dict | None, slim: bool = False) -> dict[str, Any]:
     jobs = _normalized_jobs(payload)
     seen = visited.backfill(jobs, visited.load_all())  # once: old visited jobs also match their reposts
     apps = applicant.applications()
     reached = outreach.sent_by_job()
+    saved = shortlist.load()
     for job in jobs:
         verdict = llm_filter.cached_verdict(job) or {}
         job["uid"] = visited.uid(job)
@@ -535,14 +563,16 @@ def _pack(payload: dict | None, slim: bool = False) -> dict[str, Any]:
         job["employer"] = contacts.resolve_company(job)  # real employer; "" when the board hides it
         job["application"] = apps.get(job["uid"])
         job["outreach"] = reached.get(job["uid"])
+        job["saved_at"] = saved.get(job["uid"])
     jobs = _newest_first(_collapse_duplicates(jobs))
+    recent, cut_24h = _recent(jobs)
     if slim:  # the web list: ~12k jobs x full text was 56 MB per load (Nov 6 2026). Rejected jobs load their text on demand.
         for j in jobs:
             d = j.get("description") or ""
             if j["status"] == "reject":
                 j["description"], j["lazy_description"] = "", bool(d)
                 for k in ("skills", "work_type", "blog_url", "apply_instructions", "contacts_summary", "outreach", "application",
-                          "ai_evidence", "ai_stack", "ai_fit_reason"):
+                          "ai_evidence", "ai_stack", "ai_fit_reason", "saved_at"):
                     j.pop(k, None)
             elif len(d) > 6000:
                 j["description"], j["lazy_description"] = d[:6000] + "…", True
@@ -558,6 +588,8 @@ def _pack(payload: dict | None, slim: bool = False) -> dict[str, Any]:
         "search_provider": websearch.provider(),
         "total_new": sum(1 for j in jobs if j["status"] == "keep" and not j["visited_at"]),
         "rejected_by_category": dict(Counter(j["ai_category"] for j in jobs if j["status"] == "reject")),
+        "recent": recent,
+        "cut_24h": cut_24h,
         "fetch_report": (payload or {}).get("fetch_report") or {},
         "skipped_sources": (payload or {}).get("skipped_sources") or [],
         "no_apify_credit": (payload or {}).get("no_apify_credit") or [],
@@ -590,6 +622,8 @@ class UserContext:
         token = headers.get("x-jf-token") or cookies.get(COOKIE)
         uid = users.session_user(token)
         path = scope.get("path", "")
+        if path.startswith("/api/") and _from_another_site(headers):
+            return await JSONResponse({"detail": "Only JobKite's own pages can use this."}, status_code=403)(scope, receive, send)
         if users.local_mode() and _from_this_computer(scope, headers):
             if uid and uid == users.owner_id():
                 users.remember_local(token)  # next time: no sign-in needed
@@ -613,11 +647,32 @@ class UserContext:
             users._current.reset(reset)
 
 
+_LOCAL_NAMES = ("localhost", "127.0.0.1", "[::1]")
+
+
+def _split_host(host: str) -> tuple[str, str]:
+    name, _, port = host.strip().lower().rpartition(":") if re.search(r":\d+$", host.strip()) else (host.strip().lower(), "", "")
+    return name, port
+
+
 def _from_this_computer(scope, headers: dict[str, str]) -> bool:
-    """A request from this PC itself, not one that came in through Cloudflare / a proxy."""
+    """A request from this PC itself, not one that came in through Cloudflare / a proxy. The address must be a local name too: a hostile
+    web site can point its own name at 127.0.0.1 (DNS rebinding), and its page would otherwise be signed in as the owner."""
     client = (scope.get("client") or ("", 0))[0]
     proxied = any(h in headers for h in ("cf-connecting-ip", "x-forwarded-for", "cf-ray"))
-    return client in ("127.0.0.1", "::1", "localhost") and not proxied
+    return client in ("127.0.0.1", "::1", "localhost") and not proxied and _split_host(headers.get("host", ""))[0] in _LOCAL_NAMES
+
+
+def _from_another_site(headers: dict[str, str]) -> bool:
+    """A browser says which page a request comes from. Pages of other sites (and other programs' pages on localhost) get nothing from the API,
+    not even a request whose answer they couldn't read. Tools without a browser send neither header."""
+    origin = headers.get("origin", "")
+    if not origin:
+        return headers.get("sec-fetch-site") == "cross-site"
+    if origin.startswith(("chrome-extension://", "moz-extension://")):
+        return False
+    here, there = _split_host(headers.get("host", "")), _split_host(origin.partition("://")[2])
+    return there != here and not (there[1] == here[1] and there[0] in _LOCAL_NAMES and here[0] in _LOCAL_NAMES)
 
 
 def _add_cookie(send, token: str):
@@ -776,10 +831,7 @@ def doctor(network: bool = False) -> dict[str, Any]:
 
 @app.get("/favicon.ico")
 def favicon() -> Response:
-    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" '
-           'fill="#0f7b5f"/><text x="16" y="21" font-size="13" font-family="Arial" font-weight="700" '
-           'fill="#fff" text-anchor="middle">JF</text></svg>')
-    return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
+    return FileResponse(STATIC / "icons" / "kite.svg", media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
 
 
 @app.get("/privacy")
@@ -929,7 +981,9 @@ def me(request: Request, response: Response) -> dict:
     except Exception:  # noqa: BLE001
         has_resume = False
     setup = {"ai_key": users.has_ai() or demo.on(), "resume": has_resume or demo.on()}
-    return {"user": user, "demo": demo.on(), "keys": users.keys_status(), "prefs": users.prefs(), "setup": setup,
+    person = applicant.load_profile().get("personal") or {}
+    name = str(person.get("full_name") or "").strip() or " ".join(x for x in (person.get("first_name"), person.get("last_name")) if x)
+    return {"user": user, "name": name, "local": users.local_mode(), "demo": demo.on(), "keys": users.keys_status(), "prefs": users.prefs(), "setup": setup,
             "extension_token": users.extension_token(_token(request)),
             "google_client_id": os.getenv("GOOGLE_CLIENT_ID", ""), **_legal(),
             "needs_consent": (user.get("consent") or {}).get("version") != users.TERMS_VERSION}
@@ -1129,7 +1183,7 @@ def _mt(name: str, root: bool = False) -> int:
 
 def _pack_key(extra: tuple = ()) -> tuple:
     return (users.current(), time.strftime("%Y-%m-%d"), _mt("jobs_cache.json"), _mt("llm_verdicts.json"), _mt("visited.json"),
-            _mt("applications.json"), _mt("outreach_log.json"), _mt("contacts", True), *extra)
+            _mt("applications.json"), _mt("shortlist.json"), _mt("outreach_log.json"), _mt("contacts", True), *extra)
 
 
 _BYTES_MEMO: dict = {}
@@ -1346,7 +1400,7 @@ def power_set(body: dict) -> dict:
     from jobkite.core import power
 
     st = power.set_on(bool(body.get("on")), "turned on by you" if body.get("on") else "paused by you")
-    if st["on"]:   # pick up where it stopped: the AI check starts at once if jobs are waiting
+    if st["on"] and not demo.on():   # pick up where it stopped: the AI check starts at once if jobs are waiting
         users.thread(_start_checker)
     return st
 
@@ -1359,6 +1413,10 @@ def fetch_jobs(hours: str = "latest") -> dict:
     once and save jobs as they find them; the regular fetch covers Naukri, career pages and Telegram."""
     from jobkite.core import power
 
+    if demo.on():
+        if not demo.fetch():
+            raise HTTPException(status_code=409, detail="Already looking")
+        return _status()
     if not power.is_on():
         raise HTTPException(409, "The system is paused: turn it on first (the switch in the top bar)")
     live_poller.ensure_running(_start_checker, _start_fetch)
@@ -1583,6 +1641,17 @@ def set_visited(body: VisitedRequest) -> dict:
     return {"updated": visited.mark(jobs, body.visited)}
 
 
+class ShortlistRequest(BaseModel):
+    uids: list[str]
+    on: bool = True
+
+
+@app.post("/api/shortlist")
+def set_shortlist(body: ShortlistRequest) -> dict:
+    """Jobs kept while reviewing. They leave "New", stay on the list and are never archived."""
+    return {"updated": shortlist.mark(body.uids[:500], body.on)}
+
+
 # ---------------------------------------------------------------- applying
 
 
@@ -1694,14 +1763,6 @@ def resume_file(name: str) -> FileResponse:
     return FileResponse(path, media_type="application/pdf", headers={"Content-Disposition": "inline"})
 
 
-@app.get("/api/me")
-def get_me() -> dict[str, Any]:
-    """The central file with everything about you (users/<id>/me.json)."""
-    from jobkite.apply import me as me_file
-
-    return me_file.load() if me_file.exists() else {}
-
-
 @app.get("/api/resume/tailor")
 def get_tailor_switch() -> dict[str, Any]:
     from jobkite.apply import tailor
@@ -1795,6 +1856,8 @@ def autofill(body: AutofillRequest) -> dict:
 @app.get("/api/applykit")
 def get_apply_kit(uid: str, refresh: bool = False, generate: bool = True) -> dict:
     job = _job_by_uid(uid)
+    if demo.on():
+        return {"kit": demo.kit(job) if generate or refresh else None}
     if not generate and not refresh:
         return {"kit": applicant.cached_kit(job)}
     try:
@@ -1836,6 +1899,8 @@ def start_autoapply(body: AutoApplyRequest) -> dict:
     from jobkite.apply import autoapply
 
     try:
+        if demo.on():
+            return demo.apply(body.pick or body.uids or [])
         return autoapply.start(body.uids, body.max, body.sources, body.pick, body.hours)
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -2269,6 +2334,10 @@ def autoapply_command(body: AutoApplyCommand) -> dict:
 
     if body.action not in ("continue", "skip", "stop", "open", "applied", "pause", "resume"):
         raise HTTPException(status_code=400, detail="action must be continue, skip, stop, open, applied, pause or resume")
+    if demo.on():
+        if body.action == "stop":
+            demo.stop()
+        return {"ok": True}
     autoapply.command(body.action, body.uid)
     return {"ok": True}
 

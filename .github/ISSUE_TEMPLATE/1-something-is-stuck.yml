@@ -1,0 +1,27 @@
+name: Something is stuck
+description: JobKite doesn't start, a step of the setup fails, or a part stopped working.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out keys, passwords, your resume, phone numbers and e-mail addresses.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened instead?
+      placeholder: I pressed "Find new jobs" and nothing arrived for 10 minutes.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: In JobKite open Help, "Is everything working?", and press "Copy a report for an AI". Or run `python main.py --doctor`. It has no name and no key in it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Picture or last lines of the window (optional)

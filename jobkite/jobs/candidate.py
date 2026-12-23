@@ -48,10 +48,14 @@ def _resume_path() -> Path:
     return applicant.resume_path()
 
 
+class NoResume(FileNotFoundError):
+    """No resume yet: the server answers with a plain sentence instead of an error 500."""
+
+
 def resume_text() -> str:
     path = _resume_path()
     if not path.exists():
-        raise FileNotFoundError(f"Resume PDF not found: {path}")
+        raise NoResume(f"Resume PDF not found: {path}")
     return _resume_text_at(str(path), path.stat().st_mtime)
 
 
@@ -59,7 +63,7 @@ def resume_text() -> str:
 def _resume_text_at(path_str: str, _mtime: float) -> str:
     if path_str.lower().endswith(".txt"):  # "about me" text instead of a PDF
         return Path(path_str).read_text(encoding="utf-8")
-    import fitz  # PyMuPDF
+    import pymupdf as fitz  # PyMuPDF
 
     with fitz.open(path_str) as document:
         text = "\n".join(page.get_text() for page in document)

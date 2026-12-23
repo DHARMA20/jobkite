@@ -184,7 +184,7 @@ def _pages() -> int:
     p = applicant.resume_path()
     if p.suffix.lower() != ".pdf":
         return 1
-    import fitz
+    import pymupdf as fitz
 
     with fitz.open(str(p)) as doc:
         return 2 if len(doc) > 1 else 1

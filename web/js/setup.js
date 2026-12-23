@@ -1,18 +1,19 @@
-/* The setup app. One step on screen at a time; the robot on the left shows what is really connected (the server tests before it saves). */
+/* The setup app. One step on screen at a time. On the left you build your own kite: a part appears when its step is really connected
+   (the server tests before it saves), it takes off when the three needed steps are done, and it flies higher the more is switched on. */
 (() => {
   const { $, $$, esc, I, api, toast, sleep, BOARD } = FP;
   const work = $("#work");
   let S = null, step = "", draft = null, lastError = "";
 
   const STEPS = {
-    brain: { name: "Brain", icon: "cpu", asleep: "I'm running, but I can't think yet.", lit: "I can think! Now, who are you?" },
-    resume: { name: "Your resume", icon: "file", asleep: "I can think. Now tell me who you are.", lit: "Nice to meet you. So, what do you want?" },
-    goal: { name: "Your goal", icon: "target", asleep: "I know your past. Tell me what you want next.", lit: "Got it. I know exactly what to look for." },
-    platforms: { name: "Eyes: job sites", icon: "eye", asleep: "I know what you want. Show me where to look.", lit: "I can see jobs now." },
-    hands: { name: "Hands: your Chrome", icon: "hand", asleep: "I can see jobs, but I can't touch them.", lit: "I can fill in applications for you." },
-    gmail: { name: "Voice: Gmail", icon: "mail", asleep: "I can't speak to recruiters yet.", lit: "I can write to recruiters now." },
-    telegram: { name: "Pager: Telegram", icon: "bell", asleep: "I can't reach you when you're away.", lit: "I'll message you when a good job appears." },
-    cloud: { name: "Never sleep: cloud", icon: "cloud", asleep: "I sleep when your laptop sleeps.", lit: "I never sleep now. Go live your life." },
+    brain: { name: "An AI that can read", icon: "cpu", todo: "First the frame: an AI that can read.", lit: "The frame holds. Now the paper.", next: "Connect an AI" },
+    resume: { name: "Your resume", icon: "file", todo: "Now the paper: who you are.", lit: "That half is you. Now what you want.", next: "Add your resume" },
+    goal: { name: "What you want", icon: "target", todo: "The other half: what you want next.", lit: "It flies!", next: "Say what you want" },
+    platforms: { name: "Job sites", icon: "eye", todo: "Give it eyes: where should it look?", lit: "It can see jobs now.", next: "Choose the job sites" },
+    hands: { name: "Your Chrome", icon: "hand", todo: "Take the string: your Chrome, your logins.", lit: "You're holding the string.", next: "Connect your Chrome" },
+    gmail: { name: "Gmail", icon: "mail", todo: "Add the tail: applications by e-mail.", lit: "It can write to recruiters now.", next: "Connect Gmail" },
+    telegram: { name: "Telegram", icon: "bell", todo: "Tie on the ribbons: a message when a job fits.", lit: "You'll hear from it.", next: "Connect Telegram" },
+    cloud: { name: "The cloud", icon: "cloud", todo: "Hang up the lanterns: it flies at night too.", lit: "It flies while you sleep.", next: "Set up the cloud" },
   };
   const ORDER = Object.keys(STEPS);
   const LOGIN_URL = { linkedin: "https://www.linkedin.com/login", naukri: "https://www.naukri.com/nlogin/login", indeed: "https://secure.indeed.com/auth", internshala: "https://internshala.com/login", wellfound: "https://wellfound.com/login" };
@@ -20,19 +21,36 @@
   const open = (k) => S?.account && (k === "brain" || (k === "resume" ? done("brain") : k === "goal" ? done("brain") && done("resume") : S.ready));   // the first three unlock the rest
   const nextStep = () => ORDER.find((k) => !done(k)) || "";
 
-  /* ---------------------------------------------------------------- the robot */
-  function robot(lit) {
+  /* ---------------------------------------------------------------- your kite */
+  const FLYER = '<svg class="flyer" viewBox="0 0 44 70" aria-hidden="true"><g class="reel"><path d="M6 41h12M6 38v6M18 38v6"/></g><path class="legs" d="M18 46 15.5 69M25 46l3.5 23"/><path class="shirt" d="M15 25q6.5-4 13 0l2 22q-8.5 3-17 0z"/><path class="arm" d="M27.5 27 36 13M16 27.5 11.5 39"/><circle class="head" cx="21.5" cy="15.5" r="6.7"/></svg>';
+  const POLE = '<svg class="pole" viewBox="0 0 44 70" aria-hidden="true"><path d="M30 69V34M23 69h14"/></svg>';
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let climb = 0, aim = 0, raf = 0;
+  $("#logo").innerHTML = FP.KITE; $("#shopSky").innerHTML = FP.scene() + FP.roofs(); $("#post").innerHTML = POLE + FLYER;
+  $("#line .lamps").innerHTML = [.3, .5, .7].map(() => '<g class="lamp"><circle class="glow" r="17"/><path d="M-5-7h10l2.500 4v7l-2.500 4H-5l-2.500-4v-7z"/></g>').join("");
+  /* the string is redrawn while the kite moves; when it hangs still, nothing runs */
+  function fly(t = performance.now()) {
+    raf = 0; const air = $("#air"), box = air.getBoundingClientRect(), k = $("#mykite"), w = k.offsetWidth, kh = k.offsetHeight, room = Math.max(0, box.height - kh - 26), up = aim > 0;
+    climb += (aim - climb) * (calm() ? 1 : .045); const s = t / 1000, sway = up && !calm() ? 1 : 0, x = Math.sin(s * .9) * 9 * sway, y = room - room * climb + Math.sin(s * 1.3) * 5 * sway, r = up ? 9 + Math.sin(s * .9 + .7) * 5 * sway : -9;
+    k.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${r.toFixed(2)}deg)`;
+    const kx = k.offsetLeft + w / 2 + x, ky = y + kh * .52, post = $("#post"), held = post.classList.contains("on"), hx = post.offsetLeft + post.offsetWidth * (held ? .82 : .68), hy = post.offsetTop + post.offsetHeight * (held ? .19 : .49), mx = (kx + hx) / 2 + 26, my = (ky + hy) / 2 + 30;
+    $("#line").setAttribute("viewBox", `0 0 ${box.width} ${box.height}`); $("#line .thread").setAttribute("d", up ? `M${hx} ${hy}Q${mx} ${my} ${kx} ${ky}` : "");
+    $$("#line .lamp").forEach((g, i) => { const u = .22 + i * .2, v = 1 - u, lx = v * v * hx + 2 * v * u * mx + u * u * kx, ly = v * v * hy + 2 * v * u * my + u * u * ky; g.setAttribute("transform", `translate(${lx.toFixed(1)} ${(ly + 9).toFixed(1)})`); });
+    if (!document.hidden && (Math.abs(aim - climb) > .002 || (sway && t < restAt))) raf = requestAnimationFrame(fly);
+  }
+  let restAt = 0; const wake = () => { restAt = performance.now() + 40000; if (!raf) raf = requestAnimationFrame(fly); };
+  addEventListener("pointermove", wake, { passive: true }); addEventListener("resize", wake); document.addEventListener("visibilitychange", wake);
+  function show(lit) {
     const pct = S?.percent || 0, nx = nextStep(), parts = S?.parts || {};
-    $("#bot").classList.toggle("awake", !!parts.brain); $("#bot").classList.toggle("flying", !!S?.ready);
-    $$("#bot .part").forEach((g) => {
+    $$(".shop [data-part]").forEach((g) => {
       const k = g.dataset.part, v = parts[k] || 0;
       g.classList.toggle("on", v >= 1); g.classList.toggle("half", v > 0 && v < 1); g.classList.toggle("next", !!S?.account && !v && k === (step in STEPS ? step : nx));
       if (k === lit) { g.classList.remove("pop"); void g.getBoundingClientRect(); g.classList.add("pop"); }
     });
-    $("#says").textContent = !S?.account ? "zzz…" : lit ? STEPS[lit].lit : !nx ? "Everything is on. Let's get you hired." : (STEPS[step] && !done(step) ? STEPS[step] : STEPS[nx]).asleep;
+    aim = S?.ready ? Math.min(1, .34 + .66 * (pct / 100)) : 0; $("#air").classList.toggle("aloft", !!S?.ready); $("#kit").classList.toggle("whole", parts.resume >= 1 && parts.goal >= 1); wake(); if (lit) { FP.sound.play(lit === "goal" ? "clear" : "keep"); if (lit === "goal") FP.party(); }
+    $("#says").textContent = !S?.account ? "Your kite is waiting to be built." : lit ? STEPS[lit].lit : !nx ? "Nothing is missing." : (STEPS[step] && !done(step) ? STEPS[step] : STEPS[nx]).todo;
     FP.countUp($("#pct"), pct); $("#pfill").style.width = pct + "%"; $("#pbar").setAttribute("aria-valuenow", pct);
-    $("#pctText").textContent = pct >= 100 ? "switched on" : "of the system is switched on";
-    $("#parts").innerHTML = ORDER.map((k) => `<li><button data-go="${k}" class="${done(k) ? "done" : parts[k] ? "half" : ""} ${k === step ? "on" : ""}" ${open(k) ? "" : "disabled"}><span class="tick">${done(k) ? I("check") : ""}</span>${STEPS[k].name}<span class="w">${done(k) ? "on" : "+" + Math.round((S?.weights?.[k] || 0) * (1 - (parts[k] || 0))) + "%"}</span></button></li>`).join("");
+    $("#parts").innerHTML = ORDER.map((k, i) => `<li><button data-go="${k}" class="${done(k) ? "done" : parts[k] ? "half" : ""} ${k === step ? "on" : ""}" ${open(k) ? "" : "disabled"}><span class="tick">${done(k) ? I("check") : i + 1}</span>${STEPS[k].name}<span class="w">${done(k) ? "on" : i < 3 ? "needed" : "+" + Math.round((S?.weights?.[k] || 0) * (1 - (parts[k] || 0))) + "%"}</span></button></li>`).join("");
   }
 
   /* ---------------------------------------------------------------- shared bits */
@@ -40,7 +58,7 @@
   const link = (url, text, cls = "btn") => `<a class="${cls}" href="${url}" target="_blank" rel="noopener">${esc(text)} ↗</a>`;
   const page = (k, title, lead, body, foot = "") => {
     const left = Math.round((S?.weights?.[k] || 0) * (1 - (S?.parts?.[k] || 0)));
-    work.innerHTML = `<section><span class="gain ${done(k) ? "ok" : ""}">${I(done(k) ? "check" : STEPS[k].icon, "sm")} ${done(k) ? "Connected" : `Switches on ${left}% more`}</span><h1 tabindex="-1">${title}</h1><p class="lead">${lead}</p>${body}<div class="result" id="res" role="status"></div>
+    work.innerHTML = `<section><span class="gain ${done(k) ? "ok" : ""}">${I(done(k) ? "check" : STEPS[k].icon, "sm")} ${done(k) ? "Connected" : ORDER.indexOf(k) < 3 ? `Step ${ORDER.indexOf(k) + 1} of 3` : `Optional · switches on ${left}% more`}</span><h1 tabindex="-1">${title}</h1><p class="lead">${lead}</p>${body}<div class="result" id="res" role="status"></div>
       <div class="foot">${foot}<button class="btn ghost" id="aiHelp">${I("sparkle", "sm")} Stuck? Copy a prompt for any AI</button><span class="sp"></span>${S.ready ? `<button class="btn" id="later">${done(k) ? "Next" : "Later"}</button>` : ""}</div></section>`;
     $("h1", work).focus({ preventScroll: true });
   };
@@ -49,7 +67,7 @@
     try { return await fn(); } catch (e) { say(e.message, "bad"); return null; } finally { btn.classList.remove("busy"); }
   };
   async function lit(k, st, msg) {   // a step finished: the part lights up, then the next step opens by itself
-    S = st || (await api("/api/setup")); lastError = ""; robot(done(k) ? k : ""); say(msg, "good");
+    S = st || (await api("/api/setup")); lastError = ""; show(done(k) ? k : ""); say(msg, "good");
     if (!done(k)) return;
     const here = step; await sleep(1500); if (step === here) go(nextStep() || "finish");
   }
@@ -106,8 +124,8 @@ Important: never ask me to paste an API key, password or bot token into this cha
       example(0);
     },
     brain() {
-      page("brain", done("brain") ? "The brain is connected" : "Give it a brain", "The AI reads every job post and decides if it really fits you. Pick one; you can add more later.",
-        `<div class="pick2"><button class="opt on" data-brain="online">${I("bolt")}<span><b>Free online key</b><small>Best choice. Fast, takes a minute.</small></span></button><button class="opt" data-brain="local">${I("cpu")}<span><b>AI on this computer</b><small>Private and unlimited, but slow. Needs a strong laptop.</small></span></button></div><div id="brainBody"></div>`);
+      page("brain", done("brain") ? "The AI is connected" : "First, an AI that can read", "It reads every job post and decides if it really fits you. Pick one. You can add more later.",
+        `<div class="pick2"><button class="opt on" data-brain="online">${I("bolt")}<span><b>Free online key</b><small>Best for most people. Fast, and takes a minute.</small></span></button><button class="opt" data-brain="local">${I("cpu")}<span><b>AI on this computer</b><small>Private and without limits, but slow. Needs a strong computer.</small></span></button></div><div id="brainBody"></div>`);
       online();
     },
     resume() {
@@ -130,8 +148,8 @@ Important: never ask me to paste an API key, password or bot token into this cha
     },
     async goal() {
       if (S.tuned && !V.goal.sure) return page("goal", "Change what it looks for?", "Your search is already set up. The interview asks about the job you want now and <b>replaces</b> your current search. A copy of the old one is kept.", '<button class="btn primary lg" id="goalYes">Start the interview</button>');
-      if (done("goal") && !S.tuned && !V.goal.sure) return page("goal", "I know what you want", "Changed your mind? Answer the questions again and the search is rebuilt.", '<button class="btn primary lg" id="goalAgain">Ask me again</button>');
-      page("goal", "What do you want next?", "Your resume shows your past. A few quick questions show me where you're going.", '<div id="talk"></div>');
+      if (done("goal") && !S.tuned && !V.goal.sure) return page("goal", "It knows what you want", "Changed your mind? Answer the questions again and the search is rebuilt.", '<button class="btn primary lg" id="goalAgain">Ask me again</button>');
+      page("goal", "What do you want next?", "Your resume shows your past. A few quick questions show where you're going.", '<div id="talk"></div>');
       const again = V.goal.sure; V.goal.sure = false; talk(again ? "again" : "start");
     },
     platforms() {
@@ -144,14 +162,15 @@ Important: never ask me to paste an API key, password or bot token into this cha
     },
     hands() {
       const ext = FP.hasExtension(), need = Object.entries(S.platforms).filter(([, x]) => x.on && x.login);
-      page("hands", ext ? "Now check your logins" : "Give it hands", ext ? "It works inside your own Chrome with your own logins. It never asks for these passwords." : "A small Chrome extension fills in application forms for you. It uses the logins you already have in this Chrome.",
+      page("hands", ext ? "Now check your logins" : "Let it fill in the forms", ext ? "It works inside your own Chrome with your own logins. It never asks for these passwords." : "A small Chrome extension fills in application forms for you, with the logins you already have in this Chrome.",
         ext ? `${need.map(([b, x]) => `<div class="site"><b>${esc(BOARD[b])}</b>${x.ok ? `<span class="chip good">${I("check", "sm")} ${x.how === "told" ? "You said you're signed in" : "Signed in"}</span>` : x.how === "seen" ? '<span class="chip warn">Not signed in</span>' : `<span class="chip">${x.asked ? "The site won't say" : "Not checked"}</span>`}<span class="sp"></span>${x.ok ? "" : link(LOGIN_URL[b], "Sign in", "btn sm") + (x.asked ? `<button class="btn sm" data-told="${b}">I'm signed in</button>` : "")}</div>`).join("") || '<p class="muted">None of the sites you chose needs a login.</p>'}
           <div class="row" style="margin-top:18px"><button class="btn primary lg" id="checkLogins">Check my logins</button></div>
           <div class="notice warn" style="margin-top:22px;max-width:640px">${I("alert")}<div><b>Automatic applying is off</b>, and stays off until you turn it on in the app. Job sites can limit accounts that apply automatically, so start by filling forms and pressing Submit yourself.</div></div>`
+          : !/Chrome\//.test(navigator.userAgent) ? `<div class="notice info" style="max-width:640px">${I("info")}<div class="grow"><b>Open this page in Google Chrome.</b> The extension works there (and in Edge and Brave), not in this browser.<div class="path"><code>${location.origin}/setup#hands</code><button class="btn sm" data-copy="${location.origin}/setup#hands">Copy</button></div></div></div>`
           : `<ol class="how"><li>Copy this address, paste it in a new Chrome tab and press Enter.<div class="path"><code>chrome://extensions</code><button class="btn sm" data-copy="chrome://extensions">Copy</button></div></li><li>Turn on <b>Developer mode</b> (top right).</li><li>Press <b>Load unpacked</b> and choose this folder:<div class="path"><code>${esc(S.extension_path)}</code><button class="btn sm" data-copy="${esc(S.extension_path)}">Copy</button></div></li><li>Come back here and press the button.</li></ol><button class="btn primary lg" id="recheck">I've done it</button>`);
     },
     gmail() {
-      page("gmail", done("gmail") ? "Gmail is connected" : "Give it a voice", "It sends your application by email when a post asks for that, and reads the codes job sites mail you.",
+      page("gmail", done("gmail") ? "Gmail is connected" : "Let it send applications by e-mail", "Some posts ask for an e-mail instead of a form. It writes and sends it from your Gmail, with your resume, and reads the sign-up codes job sites mail you.",
         `<ol class="how"><li>Google needs <b>2-Step Verification</b> on first.<br>${link("https://myaccount.google.com/signinoptions/twosv", "Turn it on", "btn sm")}<small>Already on? Go to step 2.</small></li><li>Make an <b>app password</b>. Name it JobKite.<br>${link("https://myaccount.google.com/apppasswords", "Create app password", "btn sm")}<small>Google shows 16 letters. It isn't your Gmail password, and you can delete it any time.</small></li><li>Paste it here.</li></ol>
         <div class="ask"><input class="input" id="gAddr" type="email" autocomplete="off" placeholder="you@gmail.com" aria-label="Gmail address"><input class="input" id="gPass" type="password" autocomplete="off" placeholder="16-letter app password" aria-label="App password"><button class="btn primary" id="saveGmail">Test and connect</button></div>`);
     },
@@ -161,12 +180,12 @@ Important: never ask me to paste an API key, password or bot token into this cha
         <div class="ask"><input class="input" id="tgTok" autocomplete="off" type="password" placeholder="123456789:AAH…" aria-label="Bot token"><button class="btn primary" id="saveTg">Connect</button></div><div id="tgNext"></div>`);
     },
     async cloud() {
-      page("cloud", done("cloud") ? "It works while you sleep" : "Make it never sleep", "Runs on Cloudflare's free plan, so alerts reach you even when your laptop is off. This is the hardest part, and it's optional.", `<div id="cloudBody"><div class="result busy"><span class="spinner"></span><span>Checking this computer…</span></div></div>`);
+      page("cloud", done("cloud") ? "It works while you sleep" : "Let it work while your computer is off", "It runs on Cloudflare's free plan, so alerts reach you at any hour. This is the hardest step, and JobKite works well without it.", `<div id="cloudBody"><div class="result busy"><span class="spinner"></span><span>Checking this computer…</span></div></div>`);
       if (!done("cloud")) cloudDraw(true); else $("#cloudBody").innerHTML = "";
     },
     finish() {
-      const nx = nextStep(), what = nx && STEPS[nx].name.replace(/^.*: /, "").replace(/^your /i, "your ");
-      work.innerHTML = `<section><span class="gain ok">${I("check", "sm")} ${S.percent}% switched on</span><h1 tabindex="-1">${nx ? "It's looking for you now." : "Everything is on."}</h1><p class="lead">These are your real jobs, as they come in. You can leave this page: it carries on while the app is open.</p><div class="first" id="first"><p class="fnow"><span class="spinner"></span>Starting…</p></div><div class="row" style="margin-top:26px"><a class="btn primary lg" href="/#/now">Open the app</a>${nx ? `<button class="btn lg" data-go="${nx}">Connect ${esc(what)}</button>` : ""}</div></section>`;
+      const nx = nextStep();
+      work.innerHTML = `<section><span class="gain ok">${I("check", "sm")} ${S.percent}% switched on</span><h1 tabindex="-1">${nx ? "It's looking for you now." : "Everything is on."}</h1><p class="lead">These are your real jobs, as they come in. You can leave this page: it carries on while the app is open.</p><div class="first" id="first"><p class="fnow"><span class="spinner"></span>Starting…</p></div><div class="row" style="margin-top:26px"><a class="btn primary lg" href="/#/now">Open the app</a>${nx ? `<button class="btn lg" data-go="${nx}">${STEPS[nx].next}</button>` : ""}</div></section>`;
       firstJobs();
     },
   };
@@ -201,7 +220,7 @@ Important: never ask me to paste an API key, password or bot token into this cha
   const chanBox = () => { $("#chanBox").hidden = !$('[data-board="telegram"]').checked; };
   function online() {
     $("#brainBody").innerHTML = `<ol class="how"><li>Open Groq and sign in with Google. It's free, no card needed.<br>${link("https://console.groq.com/keys", "Open Groq", "btn sm")}</li><li>Press <b>Create API Key</b>, give it any name, and copy it.</li><li>Paste it here.</li></ol>
-      <div class="ask"><input class="input" id="aiKey" type="password" autocomplete="off" placeholder="gsk_…  (or an NVIDIA key, nvapi-…)" aria-label="API key"><button class="btn primary" id="saveAi">${done("brain") ? "Add this key" : "Connect the brain"}</button></div>`;
+      <div class="ask"><input class="input" id="aiKey" type="password" autocomplete="off" placeholder="gsk_…  (or an NVIDIA key, nvapi-…)" aria-label="API key"><button class="btn primary" id="saveAi">${done("brain") ? "Add this key" : "Connect"}</button></div>`;
   }
   async function local() {
     const box = $("#brainBody"); box.innerHTML = `<div class="result busy"><span class="spinner"></span><span>Looking for an AI on this computer…</span></div>`;
@@ -231,7 +250,7 @@ Important: never ask me to paste an API key, password or bot token into this cha
     if (k in STEPS && !open(k)) k = S?.account ? nextStep() : "wake";
     if (k === "review" && !draft) k = "resume";
     step = k === "review" ? "resume" : k; lastError = "";
-    history.replaceState(null, "", "#" + step); robot(); V[k](); window.scrollTo({ top: 0 });
+    history.replaceState(null, "", "#" + step); show(); V[k](); window.scrollTo({ top: 0 });
   }
 
   async function readResume(file, about) {
@@ -259,7 +278,7 @@ Important: never ask me to paste an API key, password or bot token into this cha
       const st = await api("/api/setup/logins", { json: { extension: r.version, logins: r.logins } });
       const out = sites.filter((b) => r.logins[b] === false).map((b) => BOARD[b]), quiet = sites.filter((b) => r.logins[b] === null && !st.platforms[b].ok);
       if (st.parts.hands >= 1) return lit("hands", st, "All signed in.");
-      S = st; quiet.forEach((b) => { S.platforms[b].asked = true; }); robot(); V.hands();
+      S = st; quiet.forEach((b) => { S.platforms[b].asked = true; }); show(); V.hands();
       say(out.length ? `Sign in to ${out.join(", ")} in this Chrome, then check again.` : "Some sites don't tell. If you're signed in there, press “I'm signed in”.", out.length ? "bad" : "");
     });
   }
@@ -267,14 +286,13 @@ Important: never ask me to paste an API key, password or bot token into this cha
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b) return; const id = b.id, d = b.dataset;
     if (d.go) return go(d.go);
-    if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast("Copied", { kind: "good", ms: 1400 }); } catch { toast("Couldn't copy: select the text instead", { kind: "bad" }); } return; }
     if (id === "aiHelp") { try { await navigator.clipboard.writeText(prompt()); toast("Copied. Paste it into ChatGPT, Claude or Gemini.", { kind: "good" }); } catch { toast("Couldn't copy", { kind: "bad" }); } return; }
     if (id === "later") { const rest = ORDER.slice(ORDER.indexOf(step) + 1).find((k) => !done(k)); return go(rest || "finish"); }
     if (id === "wake") { if (!$("#agree").checked) return say("Please tick the box first.", "bad"); return busy(b, "Getting ready…", async () => { await api("/api/auth/start-local", { json: { consent: true } }); S = await api("/api/setup"); go(S.ready ? "finish" : "brain"); }); }
     if (d.brain) { $$("[data-brain]").forEach((x) => x.classList.toggle("on", x === b)); say(""); return d.brain === "local" ? local() : online(); }
     if (id === "findLocal") return local();
-    if (id === "saveAi") { const key = $("#aiKey").value.trim(); if (!key) return say("Paste the key first.", "bad"); return busy(b, "Asking the AI if it's there…", async () => { const r = await api("/api/setup/brain", { json: { key } }); await lit("brain", r, `${r.name} answered. The brain is on.`); }); }
-    if (id === "saveLocal") { const [url, model] = JSON.parse($("#localPick").value); return busy(b, "Waking the model up… the first time can take a few minutes.", async () => { const r = await api("/api/setup/brain", { json: { url, model } }); await lit("brain", r, `${r.name} answered. The brain is on.`); }); }
+    if (id === "saveAi") { const key = $("#aiKey").value.trim(); if (!key) return say("Paste the key first.", "bad"); return busy(b, "Asking the AI if it's there…", async () => { const r = await api("/api/setup/brain", { json: { key } }); await lit("brain", r, `${r.name} answered. It's connected.`); }); }
+    if (id === "saveLocal") { const [url, model] = JSON.parse($("#localPick").value); return busy(b, "Waking the model up… the first time can take a few minutes.", async () => { const r = await api("/api/setup/brain", { json: { url, model } }); await lit("brain", r, `${r.name} answered. It's connected.`); }); }
     if (id === "readAbout") { const t = $("#about").value.trim(); return t.length < 30 ? say("Write a little more: your degree, skills and the job you want.", "bad") : readResume(null, t); }
     if (id === "otherResume") { draft = null; return go("resume"); }
     if (id === "saveMe") return saveMe(b);
@@ -288,7 +306,7 @@ Important: never ask me to paste an API key, password or bot token into this cha
     if (id === "savePlat") { const on = $$("[data-board]").filter((x) => x.checked).map((x) => x.dataset.board); return busy(b, "Saving…", async () => { const st = await api("/api/setup/platforms", { json: { on, telegram_channels: $("#chans").value.split(",").map((x) => x.trim()).filter(Boolean) } }); await lit("platforms", st, "Got it. Looking there."); }); }
     if (id === "recheck") { sessionStorage.setItem("fp.extTry", "1"); return location.reload(); }   // the extension only joins pages opened after it was loaded
     if (id === "checkLogins") return checkLogins(b);
-    if (d.told) return busy(b, "Saving…", async () => { const asked = Object.entries(S.platforms).filter(([, x]) => x.asked).map(([k]) => k); const st = await api("/api/setup/logins", { json: { how: "told", logins: { [d.told]: true } } }); asked.forEach((k) => { st.platforms[k].asked = true; }); S = st; robot(); if (done("hands")) return lit("hands", st, "Ready."); V.hands(); });
+    if (d.told) return busy(b, "Saving…", async () => { const asked = Object.entries(S.platforms).filter(([, x]) => x.asked).map(([k]) => k); const st = await api("/api/setup/logins", { json: { how: "told", logins: { [d.told]: true } } }); asked.forEach((k) => { st.platforms[k].asked = true; }); S = st; show(); if (done("hands")) return lit("hands", st, "Ready."); V.hands(); });
     if (id === "saveGmail") return busy(b, "Signing in to Gmail once to test it…", async () => { const st = await api("/api/setup/gmail", { json: { address: $("#gAddr").value, password: $("#gPass").value } }); await lit("gmail", st, "Gmail works. No email was sent."); });
     if (id === "saveTg") return busy(b, "Asking Telegram…", async () => {
       const r = await api("/api/setup/telegram", { json: { token: $("#tgTok").value } });
@@ -306,7 +324,7 @@ Important: never ask me to paste an API key, password or bot token into this cha
   (async () => {
     try {
       const a = await api("/api/auth/setup", { quiet: true });
-      if (!a.account) { S = { ...a, account: false, parts: {} }; robot(); return V.wake(); }
+      if (!a.account) { S = { ...a, account: false, parts: {} }; show(); return V.wake(); }
       S = await api("/api/setup");
       if (FP.hasExtension() && S.extension !== document.documentElement.dataset.jobfinderExtension) S = await api("/api/setup/logins", { json: { extension: document.documentElement.dataset.jobfinderExtension } });
       const want = location.hash.slice(1); go(want in STEPS && open(want) ? want : nextStep() || "finish");

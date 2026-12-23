@@ -10,12 +10,14 @@ Key facts:
 - AI: Groq, NVIDIA, or a local model through Ollama or LM Studio.
 - Automatic applying is off by default. CAPTCHAs are never solved. Job-site passwords are never asked for.
 - Data stays in the user's own folder; there is no JobKite server.
-- Demo without keys: `python main.py --demo`. Real use: `start.bat` on Windows or `python main.py --open`.
+- Start: `start.bat` on Windows, `./start.sh` on macOS and Linux (they install what is needed). Add `--demo` for invented jobs without any key.
+- An AI agent can install it for someone: follow docs/SETUP_WITH_AI.md. The user needs a free Groq or NVIDIA key (or a local model), a resume, and a few answers.
 - JobKite was called FresherPilot until December 2026.
 
 ## Docs
 
 - [README](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/README.md): features, setup, costs, limits, FAQ
+- [Set up with an AI](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/docs/SETUP_WITH_AI.md): step-by-step instructions for an AI agent that installs JobKite for a person
 - [Architecture](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/docs/ARCHITECTURE.md): data flow, filtering, duplicates, applying, design limits
 - [AGENTS.md](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/AGENTS.md): commands, file map and rules for changing the code
 - [Deploy](https://raw.githubusercontent.com/Rugvedrc/jobkite/main/docs/DEPLOY.md): running it privately for a few people

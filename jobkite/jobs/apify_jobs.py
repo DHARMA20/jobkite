@@ -593,6 +593,9 @@ def _run_indeed(name: str, conf: dict[str, Any], hours: float, cap: float, use_a
         _FREE_STATS[name] = {"free_jobs": len(jobs)}
         return name, jobs, None, 0.0
     except Exception as exc:  # noqa: BLE001
+        if getattr(exc, "jobs", None):   # a part of the searches failed: what arrived counts, no paid run for the rest
+            _FREE_STATS[name] = {"free_jobs": len(exc.jobs)}
+            return name, exc.jobs, None, 0.0
         if not use_apify:
             return name, [], f"Free Indeed fetch failed ({exc}) and there is no Apify credit left today", 0.0
         _FREE_STATS[name] = {"fallback": f"free fetch failed: {str(exc)[:150]}"}

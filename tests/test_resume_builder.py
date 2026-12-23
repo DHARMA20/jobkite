@@ -125,7 +125,7 @@ def t_dec3() -> None:
 
 
 def t_render() -> None:
-    import fitz
+    import pymupdf as fitz
 
     from jobkite.apply import resume_builder as rb
 

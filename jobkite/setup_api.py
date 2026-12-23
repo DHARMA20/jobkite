@@ -79,16 +79,16 @@ def _parts(st: dict[str, Any]) -> dict[str, float]:
     on = [b for b in PLATFORMS if users.board_on(b)]
     need = [b for b in on if PLATFORMS[b]]
     logins = st.get("logins") or {}
-    ready = sum(1 for b in need if (logins.get(b) or {}).get("ok"))
+    signed_in = sum(1 for b in need if (logins.get(b) or {}).get("ok"))
     ext = bool(st.get("extension"))
-    ready = users.prefs().get("onboarded", True) is not False   # False until the interview is accepted
+    asked = users.prefs().get("onboarded", True) is not False   # False until the interview is accepted
     return {
         "brain": float(users.has_ai()),
         "resume": float(_knows_you()),
-        "goal": float(ready),
+        "goal": float(asked),
         # an account from before the setup existed already searches every platform: that is a choice too
-        "platforms": float(bool(on) and (bool(st.get("platforms_chosen")) or ready and not st.get("new"))),
-        "hands": (0.4 + 0.6 * (ready / len(need) if need else 1.0)) if ext else 0.0,
+        "platforms": float(bool(on) and (bool(st.get("platforms_chosen")) or asked and not st.get("new"))),
+        "hands": (0.4 + 0.6 * (signed_in / len(need) if need else 1.0)) if ext else 0.0,
         "gmail": float(messages.email_configured()),
         "telegram": float(bool(telegram_bot._token() and telegram_bot.chat_id())),
         "cloud": float(_has_cloud()),

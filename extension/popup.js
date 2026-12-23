@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const send = (msg) => new Promise((resolve) => chrome.runtime.sendMessage(msg, (res) => resolve(res || { ok: false, error: "No response" })));
 const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const PROFILE_LABELS = { "personal.pincode": "pincode", "personal.date_of_birth": "date of birth", "personal.gender": "gender", "job_preferences.expected_ctc_lpa": "expected CTC" };
+const PROFILE_LABELS = { "personal.pincode": "pincode", "personal.date_of_birth": "date of birth", "personal.gender": "gender", "job_preferences.expected_ctc_lpa": "expected pay" };
 let server = "http://localhost:8000", matchedJob = null, liveOn = true, resumeMode = false, timer = null;
 
 function conn(ok, text) { $("cdot").className = "dot " + (ok ? "ok" : "bad"); $("ctxt").textContent = text; }
@@ -11,7 +11,7 @@ async function checkServer() {
   $("serverUrl").value = server;
   const res = await send({ type: "jf-status" });
   if (!res.ok) {
-    const msg = /sign in/i.test(res.error || "") ? esc(res.error) : `Can't reach the JobKite app at ${esc(server)}. Start it with <b>python main.py</b>.`;
+    const msg = /sign in/i.test(res.error || "") ? esc(res.error) : `JobKite isn't running at ${esc(server)}. Start it (double-click <b>start.bat</b>), then open this again.`;
     $("server").hidden = false; $("server").innerHTML = `<span class="err">${msg}</span>`;
     conn(false, "Not connected"); $("fill").disabled = true; $("live").hidden = true; return;
   }
@@ -19,7 +19,7 @@ async function checkServer() {
   showMissing(res.data.missing || []); refreshLive(); timer = timer || setInterval(refreshLive, 3000);
 }
 
-/* one plain sentence about what the robot is doing, in the same words as the app's Now page */
+/* one plain sentence about what it is doing, in the same words as the app's Now page */
 async function refreshLive() {
   const r = await send({ type: "jf-live" }); const a = r.data; if (!r.ok || !a) return;
   const lv = a.live || {}, site = a.site || {}, cur = a.running ? a.current : site.current, need = (a.parked || []).length;
@@ -27,11 +27,11 @@ async function refreshLive() {
   let k = "ok", t, s = "";
   if (a.running || site.running) { k = "work"; t = "Applying: " + (cur?.title || "…"); s = [cur?.company, a.total ? `${Math.min(a.index || 0, a.total)} of ${a.total}` : ""].filter(Boolean).join(" · "); }
   else if (need) { k = "wait"; t = `${need} application${need === 1 ? " needs" : "s need"} you`; s = "Open JobKite to see what each one needs."; }
-  else if (lv.paused_s) { k = "wait"; t = "Live apply is paused"; s = "You pressed Stop. It resumes by itself, or press the button below."; }
-  else if (lv.on) { t = "Watching for new approved jobs"; s = lv.note ? lv.note.charAt(0).toUpperCase() + lv.note.slice(1) : "Each one is applied to as it arrives."; }
-  else { t = "Live apply is off"; s = "New jobs wait for you in JobKite."; }
+  else if (lv.paused_s) { k = "wait"; t = "Automatic applying is paused"; s = "You pressed Stop. It goes on by itself later, or press the button."; }
+  else if (lv.on) { t = "Watching for new jobs"; s = lv.note ? lv.note.charAt(0).toUpperCase() + lv.note.slice(1) : "A new job that fits you is applied to as it arrives."; }
+  else { t = "Automatic applying is off"; s = "You decide what is sent. New jobs wait in JobKite."; }
   $("live").hidden = false; $("state").className = "state " + k; $("state").firstElementChild.className = "dot " + k; $("stT").textContent = t; $("stS").textContent = s;
-  $("liveBtn").textContent = resumeMode ? "Resume live apply" : lv.on ? "Turn live apply off" : "Turn live apply on"; $("liveBtn").className = "small" + (!lv.on || resumeMode ? " primary" : "");
+  $("liveBtn").textContent = resumeMode ? "Go on now" : lv.on ? "Turn it off" : "Turn it on"; $("liveBtn").className = "small";
   $("stopBtn").hidden = !(a.running || site.running);
 }
 $("liveBtn").addEventListener("click", async () => { $("liveBtn").disabled = true; await send({ type: "jf-live-set", on: resumeMode ? true : !liveOn }); $("liveBtn").disabled = false; refreshLive(); });
@@ -63,7 +63,7 @@ $("fill").addEventListener("click", async () => {
   if (!res.ok) { $("result").hidden = false; $("result").innerHTML = `<span class="err">${esc(res.error)}</span><span class="muted">Some pages (Chrome Web Store, browser settings) can't be filled.</span>`; return; }
   showResult(res.data);
 });
-$("applied").addEventListener("click", async () => { if (!matchedJob) return; const res = await send({ type: "jf-applied", uid: matchedJob.uid }); $("applied").textContent = res.ok ? "Marked as applied ✓" : "Couldn't save"; $("applied").disabled = res.ok; });
+$("applied").addEventListener("click", async () => { if (!matchedJob) return; const res = await send({ type: "jf-applied", uid: matchedJob.uid }); $("applied").textContent = res.ok ? "Saved as applied" : "Couldn't save"; $("applied").disabled = res.ok; });
 $("openApp").addEventListener("click", (e) => { e.preventDefault(); chrome.tabs.create({ url: `${server}/` }); });
 $("openProfile").addEventListener("click", (e) => { e.preventDefault(); chrome.tabs.create({ url: `${server}/#/profile` }); });
 $("serverUrl").addEventListener("change", async (e) => { await chrome.storage.local.set({ server: e.target.value.trim() || "http://localhost:8000" }); checkServer(); });

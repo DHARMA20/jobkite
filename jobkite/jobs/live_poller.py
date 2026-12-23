@@ -260,7 +260,7 @@ def run_once(start_checker: Callable[[], Any], start_fetch: Callable[[], Any], h
         _note(s, board, busy=True)
         try:
             back = hours if hours else (None if last is None else (now - last) / 3600)
-            _add(s, board, _SLOW[board](s, back))
+            _read(s, board, back)
             s["read_at"][board] = now
             _note(s, board, busy=False, ok_at=now)
         except Exception as exc:  # noqa: BLE001
@@ -505,9 +505,23 @@ def _indeed(s: dict[str, Any], since_h: float | None) -> list[dict[str, Any]]:
     from jobkite.jobs import free_boards
 
     hours = cfg.POSTED_WITHIN_DAYS * 24 if since_h is None else max(1, min(cfg.CATCHUP_DAYS * 24, since_h + 0.5))
-    jobs = free_boards.indeed(list(users.prefs()["roles"]), _places(), hours)
-    return _within(jobs, hours * 60) if hours <= 6 else jobs
+    fresh = lambda jobs: _within(jobs, hours * 60) if hours <= 6 else jobs  # noqa: E731
+    try:
+        return fresh(free_boards.indeed(list(users.prefs()["roles"]), _places(), hours))
+    except free_boards.PartialRead as exc:
+        raise free_boards.PartialRead(str(exc), fresh(exc.jobs)) from None
 
+
+def _read(s: dict[str, Any], board: str, since_h: float | None) -> None:
+    """One read of a board. When a part of it failed, the jobs that did arrive are kept and the failure still counts: the board's read time
+    stays where it was, and the next read looks back over the gap."""
+    from jobkite.jobs import free_boards
+
+    try:
+        _add(s, board, _SLOW[board](s, since_h))
+    except free_boards.PartialRead as exc:
+        _add(s, board, exc.jobs)
+        raise
 
 
 def _telegram(s: dict[str, Any], since_h: float | None) -> list[dict[str, Any]]:
@@ -541,12 +555,15 @@ def _wellfound(s: dict[str, Any], since_h: float | None) -> list[dict[str, Any]]
 
 def _careers(s: dict[str, Any], since_h: float | None) -> list[dict[str, Any]]:
     """Company career pages (free APIs), openings since the last read (first read: the last 3 weeks)."""
-    from jobkite.jobs import ats_jobs
+    from jobkite.jobs import ats_jobs, free_boards
 
     hours = cfg.CAREERS_FIRST_DAYS * 24 if since_h is None else max(1.0, min(cfg.CATCHUP_DAYS * 24, since_h + 1))
-    jobs, _errors = ats_jobs.fetch(hours)
+    jobs, errors = ats_jobs.fetch(hours)
     known = _known(s, "Careers")
-    return [j for j in jobs if str(j.get("id")) not in known]
+    jobs = [j for j in jobs if str(j.get("id")) not in known]
+    if len(errors) > len(cfg.CAREER_PAGES) / 2:   # one page that moved is normal; most of them failing means no connection: read this window again
+        raise free_boards.PartialRead(errors[0], jobs)
+    return jobs
 
 
 def _naukri(s: dict[str, Any], since_h: float | None) -> list[dict[str, Any]]:
@@ -596,8 +613,7 @@ def _board_loop(s: dict[str, Any], board: str) -> None:
         last = s["boards"].get(board, {}).get("ok_at") or s["read_at"].get(board)  # saved: survives restarts
         _note(s, board, busy=True)
         try:
-            jobs = _SLOW[board](s, None if last is None else (now - last) / 3600)
-            _add(s, board, jobs)
+            _read(s, board, None if last is None else (now - last) / 3600)
             _note(s, board, busy=False, ok_at=now)
             s["read_at"][board] = now  # the read started now: the next one goes back to here
             _save_state(s)

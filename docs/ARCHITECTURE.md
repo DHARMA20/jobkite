@@ -4,7 +4,7 @@ JobKite has three parts. Only the local app needs your computer.
 
 | Part | Runs on | Does |
 |---|---|---|
-| **Local app** (`jobkite/`, `web/`, `extension/`) | your PC, when you start it | full job list and dashboard, *Fetch new jobs*, apply kit, auto-apply, portal runner, contacts, outreach |
+| **Local app** (`jobkite/`, `web/`, `applybot/`) | your computer, when you start it | reading job sites, the review deck and job list, *Find new jobs*, applying, contacts, messages |
 | **Cloud** (`cloud/`) | Cloudflare Worker + D1, cron every minute | reads Telegram, Naukri (Apify), Internshala, Wellfound and career pages; AI check; Telegram alerts, buttons and commands; password dashboard at `/app` |
 | **Extension** (`extension/`) | your Chrome | form autofill, board auto-apply playbooks, optional private-channel reader |
 
@@ -125,8 +125,8 @@ removed (Dec 3 2026) after GitHub blocked it: no scraping in GitHub Actions.
 breaker `failures.tripped_sources`) and leaves a payload in `STATE["pending"]`; the extension long-polls
 `GET /api/autoapply/pending?wait=25` and runs it. Per job `decide()` picks the next step (playbooks for LinkedIn Easy Apply,
 Naukri, Indeed, Wellfound, Internshala; "already applied" only from a real button or page text; Submit > Review > Next; success
-text "Application sent"). `content.js` fills fields (shadow DOM, custom dropdowns, React-safe setters, forced fill for LinkedIn's
-numeric boxes) with answers from the profile, the answer bank and the AI (batches in parallel per key; demographics straight
+text "Application sent"). `content.js` fills fields (shadow DOM, custom dropdowns, React-safe setters; a field the page marks invalid is asked again with
+the page's own error text) with answers from the profile, the answer bank and the AI (batches in parallel per key; demographics straight
 from the profile). Jobs needing you are parked; per-job limit 8 minutes; Stop and per-job commands come from the Auto-apply
 page. Special instructions: email-your-CV posts are sent from Gmail (guards against placeholder subjects and non-CV
 addresses); Google Forms are filled and wait for you.
@@ -136,7 +136,8 @@ Per job a real Chrome window (Playwright). Pages with a form go to the loop in `
 refs), decide (one AI call returns up to a page of actions), act (`tools.py`), then read the page again. `classify.py` and fixed handlers in `engine.py` cover
 sign-in, new accounts (per-portal derived password), codes and links from Gmail, and finished or closed pages. `answerbank.py` and `person.py` answer standard
 questions without AI. A repeated state moves to a stronger model, then a screenshot model, then `needs_you`. `proof.py` reads the confirmation. The attempt ledger (sign-ins 2, reset mails 1, code mails 6 per portal per 24 h) prevents lock-outs.
-Saved logins are reused 12 hours. Submit policy `site_submit`: `verified` (Greenhouse / Lever / Ashby), `all`, `never`.
+Saved logins are reused for 72 hours. Submit policy `site_submit`: `all` (default: submit on every portal, but "applied" is only reported when the page
+confirms it), `verified` (only Greenhouse / Lever / Ashby, the rest is filled and left open), `never`.
 After `needs_you` the runner stays alive and continues in the same window when a command file arrives.
 
 ### Routing and health

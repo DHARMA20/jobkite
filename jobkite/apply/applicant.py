@@ -572,7 +572,8 @@ def email_signature(profile: dict[str, Any]) -> str:
 def _email_fallback(job: dict[str, Any], role: str, company: str) -> str:
     from jobkite.outreach import messages
 
-    return (f"I am a {messages._headline()} with hands-on experience in {messages._skills_for(job)}.")
+    who, skills = messages._who(), messages._skills_for(job)
+    return " ".join(x for x in (f"I am {who}." if who else "", f"My main skills are {skills}." if skills else "") if x)
 
 
 # Fill-in-the-blank parts of a subject the post asks for ("Application - Your Name", "[Position] | <Name>"...).

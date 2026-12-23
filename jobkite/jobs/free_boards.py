@@ -257,23 +257,47 @@ def _text(value: Any) -> str:
     return "" if value is None or value != value else str(value)
 
 
-def indeed(queries: list[str], places: list[str], hours: float) -> list[dict[str, Any]]:
-    """Indeed India via python-jobspy (free). places: city names, "Remote" or "India"."""
+class PartialRead(RuntimeError):
+    """Some searches of a board failed. `jobs` = what did arrive. The board keeps its old read time, so the next read covers the gap."""
+
+    def __init__(self, why: str, jobs: list[dict[str, Any]]):
+        super().__init__(why)
+        self.jobs = jobs
+
+
+def _indeed_page(q: str, place: str, hours: float) -> tuple[Any, str]:
+    """(table, what went wrong). python-jobspy only logs a dropped connection and returns the jobs it has, often none: that is a failed
+    read, not "no new jobs"."""
     from jobspy import scrape_jobs
 
+    try:
+        df = scrape_jobs(site_name=["indeed"], search_term=q, country_indeed="India",
+                         location="India" if place == "Remote" else place, is_remote=place == "Remote",
+                         hours_old=max(1, int(hours)), results_wanted=300, description_format="markdown",
+                         verbose=0)
+    except Exception as exc:  # noqa: BLE001
+        return None, str(exc) or type(exc).__name__
+    return df, str(next(iter((getattr(df, "attrs", {}).get("errors") or {}).values()), ""))
+
+
+def indeed(queries: list[str], places: list[str], hours: float) -> list[dict[str, Any]]:
+    """Indeed India via python-jobspy (free). places: city names, "Remote" or "India". Raises PartialRead when a search failed twice."""
     jobs: dict[str, dict[str, Any]] = {}
-    errors = []
+    errors: list[str] = []
+    in_a_row = 0
     for q in queries:
         for place in places:
-            try:
-                df = scrape_jobs(site_name=["indeed"], search_term=q, country_indeed="India",
-                                 location="India" if place == "Remote" else place, is_remote=place == "Remote",
-                                 hours_old=max(1, int(hours)), results_wanted=300, description_format="markdown",
-                                 verbose=0)
-            except Exception as exc:  # noqa: BLE001
-                errors.append(str(exc))
-                continue
-            for row in df.to_dict("records"):
+            if in_a_row >= 3:   # offline, or Indeed doesn't answer at all: no point in asking for every other search
+                raise PartialRead(errors[0], list(jobs.values()))
+            df, problem = _indeed_page(q, place, hours)
+            if problem:
+                time.sleep(3)
+                again, problem = _indeed_page(q, place, hours)
+                df = df if again is None else again
+            in_a_row = in_a_row + 1 if problem else 0
+            if problem:
+                errors.append(problem)
+            for row in [] if df is None else df.to_dict("records"):
                 jid = str(row.get("id") or row.get("job_url") or "")
                 if not jid or jid in jobs or not row.get("title"):
                     continue
@@ -298,8 +322,8 @@ def indeed(queries: list[str], places: list[str], hours: float) -> list[dict[str
                     "apply_mode": "site" if _text(row.get("job_url_direct")).strip() else "easy",
                 }
             time.sleep(1.0)
-    if not jobs and errors:
-        raise RuntimeError(errors[0])
+    if errors:
+        raise PartialRead(errors[0], list(jobs.values()))
     return list(jobs.values())
 
 
@@ -477,12 +501,14 @@ def internshala(queries: list[str], skip_ids: set[str], pages: int = 2) -> list[
     skip_ids get a detail request (full description)."""
     session = requests.Session()
     cards: dict[str, dict[str, Any]] = {}
+    answered = False
     for q in queries:
         for page in range(1, pages + 1):
             url = f"{_IS_BASE}/jobs/keywords-{_is_slug(q)}/" + (f"page-{page}/" if page > 1 else "")
             r = _is_get(session, url)
             if r is None:
                 break
+            answered = True
             found = BeautifulSoup(r.text, "html.parser").select("div.individual_internship[internshipid]")
             for c in found:
                 jid, link = c.get("internshipid", ""), c.select_one("a.job-title-href")
@@ -501,6 +527,8 @@ def internshala(queries: list[str], skip_ids: set[str], pages: int = 2) -> list[
                 }
             if len(found) < 40:
                 break
+    if queries and not answered:   # offline or blocked: not the same as "no new jobs"
+        raise RuntimeError("Internshala didn't answer")
     jobs = []
     for jid, c in cards.items():
         if jid in skip_ids:
@@ -580,9 +608,11 @@ def wellfound(roles: list[str], places: list[str], skip_ids: set[str]) -> list[d
     Unknown role pages (404) are skipped; a block (403 / 429) raises WellfoundBlocked."""
     session = requests.Session()
     jobs: dict[str, dict[str, Any]] = {}
+    asked = answered = 0
     for role in roles:
         for place in places:
             path = f"/role/r/{_wf_slug(role)}" if place == "Remote" else f"/role/l/{_wf_slug(role)}/{_wf_slug(place)}"
+            asked += 1
             _wf_throttle.wait()
             try:
                 r = session.get(_WF_BASE + path, headers=_HEADERS, timeout=(10, 30))
@@ -591,12 +621,16 @@ def wellfound(roles: list[str], places: list[str], skip_ids: set[str]) -> list[d
             if r.status_code in (403, 429):
                 raise WellfoundBlocked(f"Wellfound blocked the request (HTTP {r.status_code})")
             if r.status_code == 404:
+                answered += 1
                 break  # no page for this role: skip its other cities
             if r.status_code != 200:
                 continue
+            answered += 1
             for job in _wf_jobs(r.text):
                 if job["id"] and job["id"] not in skip_ids:
                     jobs.setdefault(job["id"], job)
+    if asked and not answered:   # offline or down: not the same as "no new jobs"
+        raise RuntimeError("Wellfound didn't answer")
     return list(jobs.values())
 
 

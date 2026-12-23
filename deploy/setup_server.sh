@@ -12,12 +12,9 @@ echo "==> Installing system packages"
 sudo apt-get update -y
 sudo apt-get install -y python3 python3-venv python3-pip curl
 
-echo "==> Python environment in $APP_DIR/.venv (the AI model download makes this take a few minutes)"
+echo "==> Python environment in $APP_DIR/.venv (takes a few minutes)"
 python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install --upgrade pip wheel
-if [ "$(uname -m)" = "x86_64" ]; then  # CPU-only PyTorch: much smaller than the default CUDA build
-  "$APP_DIR/.venv/bin/pip" install torch --index-url https://download.pytorch.org/whl/cpu
-fi
 "$APP_DIR/.venv/bin/pip" install -r "$APP_DIR/requirements.txt"
 
 if [ ! -f "$APP_DIR/.env" ]; then

@@ -36,11 +36,12 @@
     file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>', logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
     pin: '<path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>', hand: '<path d="M8 13V5a1.5 1.5 0 0 1 3 0v6M11 10V4a1.5 1.5 0 0 1 3 0v7M14 11V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-3l-2-4a1.5 1.5 0 0 1 2.5-1.5L8 14"/>',
     skip: '<path d="m5 4 10 8-10 8zM19 5v14"/>', radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 18 6"/>', funnel: '<path d="M3 4h18l-7 9v6l-4 2v-8z"/>', inbox: '<path d="M3 13h5l1 3h6l1-3h5M5 13l2-8h10l2 8v6H5z"/>',
+    keep: '<path d="M6 3.500h12v17l-6-4.500-6 4.500z"/>', undo: '<path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-4"/>', minus: '<path d="M7 12h10"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.300 9.300a2.800 2.800 0 1 1 4 2.700c-.900.500-1.300 1-1.300 2M12 17h.01"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+    sound: '<path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>', mute: '<path d="M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>', cut: '<circle cx="6" cy="6.500" r="2.500"/><circle cx="6" cy="17.500" r="2.500"/><path d="M8 8.200 20 18M8 15.800 20 6"/>',
     star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>', command: '<path d="M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z"/>',
   };
   const I = (name, cls = "") => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ""}</svg>`;
   Object.assign(FP, { I });
-  FP.KITE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3 9 6 6 17l11-3.5zM20 3 6 17M9 6l8 7.5M6 17c-.3 2.2-2.2 1.6-3 4"/></svg>';
   /* a job link that carries its id, so the extension knows which job the opened tab belongs to */
   FP.tagUrl = (url, uid) => { try { const u = new URL(url); if (!/^https?:$/.test(u.protocol) || u.searchParams.has("fp_job") || !uid) return url; u.searchParams.set("utm_source", "jobkite"); u.searchParams.set("utm_medium", "app"); u.searchParams.set("fp_job", uid); return u.toString(); } catch { return url; } };
 
@@ -64,12 +65,6 @@
     if (d === null || d === undefined || d === "") return job.posted || "";
     return +d === 0 ? "Today" : +d === 1 ? "1 day ago" : `${d} days ago`;
   };
-  const hue = (s) => { let h = 0; for (const c of String(s || "?")) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
-  const avatar = (name, cls = "") => {
-    const t = String(name || "?").trim(); const h = hue(t);
-    const ch = (t.match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
-    return `<div class="avatar ${cls}" style="background:linear-gradient(135deg,hsl(${h} 70% 56%),hsl(${(h + 40) % 360} 75% 46%))">${esc(ch)}</div>`;
-  };
   const countUp = (el, to, ms = 700) => {
     if (!el) return; const from = +el.dataset.v || 0; el.dataset.v = to;
     if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) { el.textContent = n(to); return; }
@@ -77,7 +72,7 @@
     const step = (t) => { const k = Math.min(1, (t - t0) / ms); const e = 1 - Math.pow(1 - k, 3); el.textContent = n(Math.round(from + (to - from) * e)); if (k < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   };
-  Object.assign(FP, { agoText, when, clock, fmtDur, postedLabel, avatar, countUp, hue });
+  Object.assign(FP, { agoText, when, clock, fmtDur, postedLabel, countUp });
   FP.CATEGORY = { internship: "Internship", not_full_time: "Not full-time", too_senior: "Too senior", needs_postgrad: "Needs Master's/PhD", needs_experience: "Needs more experience", too_old: "Posted > 3 days ago", other_city: "Other city", off_target: "Not the work you want", wrong_type: "Not the job type you want", too_junior: "Below your level", low_pay: "Pays less than you want", other: "Not relevant" };
   FP.STATUS = { applied: "Applied", interview: "Interview", offer: "Offer", rejected: "Not selected" };
 
@@ -132,17 +127,24 @@
     for (;;) { const { done, value } = await reader.read(); if (done) break; bytes += value.length; text += dec.decode(value, { stream: true }); onBytes && onBytes(bytes); }
     return JSON.parse(text + dec.decode());
   }
-  let jobsLoad = null;
-  FP.loadJobs = (onBytes) => jobsLoad || (jobsLoad = (async () => {
-    try {
-      const res = await api("/api/jobs?slim=true&rejected=false", { raw: true, quiet: !!D.loaded });
-      if (!res.ok) throw new Error(`Server error ${res.status}`);
-      const data = await readStream(res, onBytes);
-      D.meta = { ...data, jobs: undefined }; D.jobs = data.jobs || []; D.loaded = true; index();
-      if (D.rejected) D.jobs = D.jobs.concat(D.rejected), index();
-      bus.emit("jobs", { reason: "load" }); return D;
-    } finally { jobsLoad = null; }
-  })());
+  let jobsLoad = null, jobsAgain = false;
+  FP.loadJobs = (onBytes) => {
+    if (jobsLoad) { jobsAgain = !!D.loaded; return jobsLoad; }   // asked for while one is on its way: that one may already be old, so load once more after it
+    jobsLoad = (async () => {
+      try {
+        do {
+          jobsAgain = false;
+          const res = await api(`/api/jobs?slim=true${D.rejected ? "" : "&rejected=false"}`, { raw: true, quiet: !!D.loaded });
+          if (!res.ok) throw new Error(`Server error ${res.status}`);
+          const data = await readStream(res, onBytes);
+          D.meta = { ...data, jobs: undefined }; D.jobs = data.jobs || []; if (D.rejected) D.rejected = D.jobs.filter((j) => j.status === "reject");
+          D.loaded = true; index(); bus.emit("jobs", { reason: "load" });
+        } while (jobsAgain);
+        return D;
+      } finally { jobsLoad = null; }
+    })();
+    return jobsLoad;
+  };
   FP.loadRejected = async () => {
     if (D.rejected) return;
     const res = await api("/api/jobs?slim=true", { raw: true });
@@ -158,6 +160,12 @@
     for (const j of D.jobs) if (set.has(j.uid)) j.visited_at = stamp;
     bus.emit("jobs", { reason: "visited", uids });
     try { await api("/api/visited", { json: { uids, visited: v }, quiet: true }); } catch (e) { toast("Couldn't save that: " + e.message, { kind: "bad" }); }
+  };
+  /* keep a job for later (your shortlist) or let it go again */
+  FP.setSaved = async (uids, on) => {
+    const stamp = on ? new Date().toISOString() : null; for (const u of uids) { const j = FP.job(u); if (j) j.saved_at = stamp; }
+    bus.emit("jobs", { reason: "saved", uids });
+    try { await api("/api/shortlist", { json: { uids, on }, quiet: true }); } catch (e) { toast("Couldn't save that: " + e.message, { kind: "bad" }); }
   };
   FP.setStatus = async (uid, status) => {
     const j = FP.job(uid);
@@ -181,10 +189,10 @@
       const all = await api("/api/live", { quiet: true });   // one request instead of three
       const { status, pipeline, apply } = all;
       L.latency = Math.round(performance.now() - t0); L.status = status; L.pipeline = pipeline; L.apply = apply; L.system = all.system; L.at = Date.now();
-      if (L.ok === false) feed("good", "check", "Backend reconnected", `${L.latency} ms`);
+      if (L.ok === false) feed("good", "check", "The app is back");
       L.ok = true; failStreak = 0; diff(status, pipeline, apply); bus.emit("live", L);
     } catch (e) {
-      failStreak++; if (failStreak >= 2 && L.ok !== false) { L.ok = false; feed("bad", "alert", "Lost contact with the backend", "retrying…"); bus.emit("live", L); }
+      failStreak++; if (failStreak >= 2 && L.ok !== false) { L.ok = false; feed("bad", "alert", "Lost contact with the app", "Trying again"); bus.emit("live", L); }
     }
   }
   function diff(st, pl, ap) {
@@ -196,18 +204,18 @@
       if (!is && was) { const r = boards[b] || {}; feed(r.error ? "warn" : "good", r.error ? "alert" : "check", `${BOARD[b] || b}: ${r.added ? r.added + " new job" + (r.added === 1 ? "" : "s") : "nothing new"}`, r.error ? String(r.error).slice(0, 90) : ""); }
     }
     const rate = pl.rate || {};
-    if (rate.running && !prev.rateRunning) feed("accent", "cpu", "AI rating started", rate.total ? `${n(rate.total)} jobs queued` : "");
-    if (rate.running && rate.done - (prev.rateLogged || 0) >= 25) { feed("info", "cpu", `AI rated ${n(rate.done)} of ${n(rate.total)}`); prev.rateLogged = rate.done; }
-    if (!rate.running && prev.rateRunning) { feed("good", "check", "AI rating finished", prev.rateTotal ? `${n(prev.rateTotal)} jobs checked` : ""); prev.rateLogged = 0; }
-    if (rate.error && rate.error !== prev.rateError) feed("warn", "alert", "AI check problem", String(rate.error).slice(0, 110));
-    if (st.fetch?.running && !prev.fetching) feed("accent", "refresh", "Fetch started", "reading every board");
-    if (!st.fetch?.running && prev.fetching && !(live.busy || []).length) feed("good", "check", "Fetch finished");
+    if (rate.running && !prev.rateRunning) feed("accent", "cpu", "The AI started checking", rate.total ? `${n(rate.total)} jobs to read` : "");
+    if (rate.running && rate.done - (prev.rateLogged || 0) >= 25) { feed("info", "cpu", `Checked ${n(rate.done)} of ${n(rate.total)} jobs`); prev.rateLogged = rate.done; }
+    if (!rate.running && prev.rateRunning) { feed("good", "check", "The AI finished checking", prev.rateTotal ? `${n(prev.rateTotal)} jobs read` : ""); prev.rateLogged = 0; }
+    if (rate.error && rate.error !== prev.rateError) feed("warn", "alert", "The AI check has a problem", String(rate.error).slice(0, 110));
+    if (st.fetch?.running && !prev.fetching) feed("accent", "refresh", "Looking for new jobs", "Reading every job site");
+    if (!st.fetch?.running && prev.fetching && !(live.busy || []).length) feed("good", "check", "Finished reading the job sites");
     const a = ap || {};
     const seen = prev.applyLog || new Set();
     (a.log || []).slice(-30).forEach((e) => {
       const k = e.at + e.event + (e.uid || ""); if (seen.has(k) || !prev.applyInit) { seen.add(k); return; } seen.add(k);
       if (e.event === "job_start") return;
-      const map = { applied: ["good", "check", "Applied"], emailed: ["good", "mail", "Emailed"], skipped: ["", "skip", "Skipped"], failed: ["bad", "alert", "Failed"], parked: ["warn", "hand", "Needs you"], waiting: ["warn", "hand", "Needs you"], start: ["accent", "bolt", "Auto-apply started"], finished: ["good", "check", "Auto-apply finished"] };
+      const map = { applied: ["good", "check", "Applied"], emailed: ["good", "mail", "Emailed"], skipped: ["", "skip", "Skipped"], failed: ["bad", "alert", "Failed"], parked: ["warn", "hand", "Needs you"], waiting: ["warn", "hand", "Needs you"], start: ["accent", "bolt", "Started applying"], finished: ["good", "check", "Finished applying"] };
       const m = map[e.event]; if (m) feed(m[0], m[1], `${m[2]}${e.title ? ": " + e.title : ""}${e.company ? " · " + e.company : ""}`, (e.detail || "").slice(0, 100));
     });
     prev.applyLog = seen; prev.applyInit = true;
@@ -231,8 +239,8 @@
   /* ---------------------------------------------------------------- fetch (button + floating panel) */
   FP.startFetch = async (range) => {
     range = range || store.get("range", "latest"); store.set("range", range);
-    try { await api(`/api/fetch?hours=${encodeURIComponent(range)}`, { method: "POST" }); feed("accent", "refresh", "Fetch requested", range === "latest" ? "since the last fetch" : range === "all" ? "everything from the last 7 days" : `last ${range} h`); toast("Fetching new jobs…", { kind: "good", ms: 2500 }); pollOnce(); }
-    catch (e) { if (e.status === 409) toast("A fetch is already running."); else toast(e.message, { kind: "bad" }); }
+    try { await api(`/api/fetch?hours=${encodeURIComponent(range)}`, { method: "POST" }); toast("Looking for new jobs…", { kind: "good", ms: 2500 }); pollOnce(); }
+    catch (e) { if (e.status === 409) toast("Already looking."); else toast(e.message, { kind: "bad" }); }
   };
   FP.pollNow = pollOnce;
   FP.BOARD = BOARD;
