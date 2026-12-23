@@ -220,7 +220,7 @@ _ENRICH_JS = """e => {
     if (v) sv = v.innerText.replace(/\\s+/g, ' ').trim().slice(0, 160); }
   const grp = t === 'checkbox' ? (e.name || (/\\[\\]/.test(e.id) ? e.id.split('[]')[0] : '')) : '';
   const multi = !!(e.multiple || (e.closest && e.closest('[data-automation-id=multiSelectContainer]')));
-  return {tag, type: t, pop: /^(listbox|true|menu|tree|grid)$/.test(e.getAttribute('aria-haspopup') || ''), req, inv, err: err.trim().slice(0, 160), ro, ph: (e.getAttribute('placeholder') || '').slice(0, 60),
+  return {tag, type: t, pop: /^(listbox|true|menu|tree|grid|dialog)$/.test(e.getAttribute('aria-haspopup') || ''), req, inv, err: err.trim().slice(0, 160), ro, ph: (e.getAttribute('placeholder') || '').slice(0, 60),
           wd: e.getAttribute('data-automation-id') || '', multi, max: e.maxLength > 0 && e.maxLength < 1000 ? e.maxLength : 0, q, chips, sv, grp, hid: !!(e.closest && e.closest('[aria-hidden=true]')),
           ce: e.isContentEditable ? (e.innerText || '').trim().slice(0, 200) : null};
 }"""
@@ -242,6 +242,8 @@ def enrich(page, nodes: list[Node], limit: int = 300) -> None:   # Workday My Ex
             continue
     for nd in nodes:
         q = str(nd.extra.get("q") or "")
+        if nd.extra.get("ro") and (nd.extra.get("pop") or nd.role == "spinbutton"):   # no typing, but a calendar / list / + and - buttons set it
+            nd.extra["ro"], nd.extra["picker"] = False, True
         if nd.role == "button" and not re.search(r"\w", nd.name or ""):   # an icon button takes no question from its neighbours, only a list button does
             if not nd.extra.get("pop"):
                 nd.extra = {}
@@ -396,6 +398,8 @@ def _render_all(nodes: list[Node], max_chars: int = 9000, max_options: int = 25)
         if role in FILLABLE:
             if ex.get("req"):
                 attrs.append("required")
+            if ex.get("picker"):
+                attrs.append("set it with fill")
             if ex.get("ro"):
                 attrs.append("read-only")
             if ex.get("type") in ("file", "date", "number", "email", "tel", "password", "month"):

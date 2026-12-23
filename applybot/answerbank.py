@@ -285,6 +285,48 @@ def _mode(kind: str) -> Callable[[dict[str, Any], dict[str, Any], str], Any]:
     return get
 
 
+def _in_box(f: dict[str, Any], iso: str, text: str) -> str:
+    """A date in the form this box takes: a month box YYYY-MM, a date box YYYY-MM-DD, else words."""
+    t = str(f.get("type") or "").lower()
+    return iso[:7] if t == "month" else iso if t in ("date", "datetime-local") else text
+
+
+def _can_start(p: dict[str, Any], f: dict[str, Any], t: str) -> str:
+    return _in_box(f, _start_date(p), who.pref(p, "notice_period"))
+
+
+def _job_date(p: dict[str, Any], f: dict[str, Any], t: str) -> str | None:
+    """From / to date of the most recent (or the previous) job in the work history; None = not on file."""
+    rows = p.get("experience") or []
+    row = next((e for e in rows if not e.get("current")), {}) if re.search(r"previous", t) else (rows or [{}])[0]
+    end = bool(re.search(r"\b(end|leaving|relieving|to) (date|month)\b", t))
+    if end and row.get("current"):
+        return None
+    m, y = (str(row.get(f"{'end' if end else 'start'}_{k}") or "") for k in ("month", "year"))
+    return _in_box(f, f"{y}-{int(m):02d}-01", f"{int(m):02d}/{y}") if m.isdigit() and y.isdigit() else None
+
+
+def _grad_month(p: dict[str, Any], f: dict[str, Any], t: str) -> str | None:
+    e = (p.get("education") or [{}])[0]
+    m, y = str(e.get("end_month") or ""), str(e.get("end_year") or "")
+    return _in_box(f, f"{y}-{int(m):02d}-01", f"{int(m):02d}/{y}") if m.isdigit() and y.isdigit() else None
+
+
+def _interview_slot(p: dict[str, Any], f: dict[str, Any], t: str) -> str:
+    """Nobody writes this on a resume: a weekday at 11:00 (the default of the form rules)."""
+    d = date.today() + timedelta(days=3)
+    d += timedelta(days=max(0, 7 - d.weekday()) if d.weekday() > 4 else 0)
+    typ = str(f.get("type") or "").lower()
+    return "11:00" if typ == "time" else d.isoformat() if typ == "date" else f"{d.isoformat()}T11:00" if typ == "datetime-local" else "Weekdays at 11:00 AM"
+
+
+def _cgpa(p: dict[str, Any], f: dict[str, Any], t: str) -> str:
+    """The score. A form that wants it on another scale ("GPA out of 4") is the person's to answer."""
+    asked = re.search(r"(?:out of|scale of|scale) (\d+)", t)
+    scale = str(_edu("scale")(p, f, t) or "")
+    return "" if asked and scale and float(asked[1]) != float(re.sub(r"[^\d.]", "", scale) or 0) else _edu("cgpa")(p, f, t)
+
+
 def _start_date(p: dict[str, Any]) -> str:
     days = who.notice_days(p)
     return "" if days is None else (date.today() + timedelta(days=max(14, days))).isoformat()
@@ -382,6 +424,8 @@ _r(r"(secondary|other|additional)( job| technical| tech)? skills?", lambda p, f,
 _r(r"current (location|city).{0,25}(city|state)|(city|state).{0,10}(and|&).{0,10}(state|city)", lambda p, f, t: ", ".join(x for x in (p["personal"].get("city"), p["personal"].get("state")) if x))
 _r(r"current (annual )?(ctc|salary|compensation|package|pay)|present (annual )?(ctc|salary)", lambda p, f, t: "CTC:" + who.current_ctc(p))
 _r(r"expected (annual )?(ctc|salary|compensation|package|pay)", lambda p, f, t: "CTC:" + str(p["job_preferences"].get("expected_ctc_lpa", "")))
+_r(r"(start|joining|from|end|leaving|relieving|to) (date|month)\b.{0,20}\b(most recent|current|latest|last|present|previous) (job|role|position|company|employer|employment|organi[sz]ation)"
+   r"|\b(most recent|current|latest|last|present|previous) (job|role|position|company|employer|employment)('?s)?.{0,12}\b(start|joining|from|end|leaving|relieving|to) (date|month)\b", _job_date)
 _r(r"(current|present) (company|employer|organi[sz]ation)('?s)?( name)?|name of (your )?(current )?(company|employer)", lambda p, f, t: who.pref(p, "current_company") or who.current_job(p).get("employer") or ("Not applicable" if who.employed(p) == "No" else ""))
 # Workday "Desired Annual Gross / Monthly Gross Salary" blocks (NCR, Nov 24: the AI picked US Dollar, 5000, and a start date in the past)
 _r(r"salary currency|^currency\b|currency of (the )?salary", _const("Indian Rupee"))
@@ -390,12 +434,13 @@ _r(r"(please )?enter (the )?(salary|amount|ctc)( amount)?|salary amount|amount o
 # "When are you available to start?" (Genpact on Indeed, Nov 27: no rule matched and the AI typed 01/01/2026, a past date): a date box gets
 # a real future date, a text box the notice period ("Immediate").
 _r(r"when (are|will|would) you (be )?available|available to (start|begin|join|commence)|availability to start",
-   lambda p, f, t: _start_date(p) if str(f.get("type") or "").lower() == "date" else who.pref(p, "notice_period"))
+   _can_start)
+_r(r"(preferred|convenient|suitable|best|available).{0,20}\b(interview|slot|time to (call|contact|talk))|interview (time|slot|date)", _interview_slot)
 _r(r"when would you be able to start|able to start (employment|work|working)|start employment|earliest.{0,15}start|available start date|start date",
    lambda p, f, t: _start_date(p))
 # --- job situation
 _r(r"notice period|joining time|how (soon|quickly|fast) can you join|when can you (join|start)|earliest (start|joining|date)|availability to join|available to join|time to join|joining (date|availability)|date of joining|(start|available) (date|from)",
-   _p("job_preferences", "notice_period"))
+   _can_start)
 _r(r"(currently|presently) (employed|working)|are you (employed|working)|employment status|current (employment|work) status|are you a (working )?professional", lambda p, f, t: who.employed(p))
 _r(r"are you (a )?(fresher|fresh graduate|recent graduate|new graduate|student)|fresher or experienced|experience level|candidate type|applicant type|work status|experienced or fresher", lambda p, f, t: who.level_word(p))
 _r(r"(currently|presently) (studying|pursuing|enrolled)|are you (still )?(a )?student|currently a student", lambda p, f, t: _studying(p))
@@ -461,12 +506,13 @@ _r(r"affiliat|^(?!.*(college|institut|school))(.*\b)?(name of (the )?university|
    _university)
 _r(r"(college|university|institute|institution|school) (name|attended)|^(college|university|institution|institute)( name)?$|name of (the )?(college|university|institute|institution)|where (did|do) you (study|graduate)|alma mater|^education (institution|institute)|^school$",
    _edu("institution"))
+_r(r"(graduation|passing|completion) month|month (and year )?of (graduation|passing|completion)", _grad_month)
 _r(r"(year of|graduation|passing|passout|pass out|completion|degree completion|graduating|end) (year|date)|year of (passing|graduation|passout|completion)|when (did|will) you graduate|graduat(ed|ing|ion) in|batch( year)?$|^batch\b(?! size)|expected graduation|passing out",
    lambda p, f, t: who.pref(p, "graduation_year") or str((p.get("education") or [{}])[0].get("end_year") or ""))
 _r(r"(start|joining|admission|enrol?lment|from) (year|date)\b.*(degree|college|graduation|education)|(degree|college|graduation|education).*(start|from) (year|date)", _edu("start_year"))
 _r(r"\b(10th|tenth|ssc|x )\b.*(percent|%|marks|score|cgpa)|(percent|%|marks|score|cgpa).*\b(10th|tenth|ssc|std x)\b|class 10|class x\b|matric", _edu("10"))
 _r(r"\b(12th|twelfth|hsc|xii|intermediate|higher secondary)\b.*(percent|%|marks|score|cgpa)|(percent|%|marks|score|cgpa).*\b(12th|twelfth|hsc|xii|intermediate)\b|class 12|class xii|plus two|\+2", _edu("12"))
-_r(r"\b(cgpa|gpa|cpi|spi|grade point)\b(?!.*(scale|out of|maximum|max))|graduation (cgpa|gpa)|degree (cgpa|gpa)|current (cgpa|gpa)|aggregate cgpa", _edu("cgpa"))
+_r(r"^(?!.*\b(maximum|max)\b).*\b(cgpa|gpa|cpi|spi|grade point)\b(?!.*(scale(?!( of)? \d)|out of(?! \d)|maximum|max))|graduation (cgpa|gpa)|degree (cgpa|gpa)|current (cgpa|gpa)|aggregate cgpa", _cgpa)
 _r(r"(cgpa|gpa|cpi) (scale|out of|maximum|max)|scale of (cgpa|gpa)|(maximum|max) (cgpa|gpa)|out of how much", _edu("scale"))
 _r(r"(graduation|degree|bachelor|b\.?e|b\.?tech|ug|under ?graduate|engineering|college|aggregate|overall|final|current).{0,20}(percentage|percent|%|marks|aggregate)|^(percentage|aggregate|overall percentage|aggregate percentage|marks)$",
    _edu("pct"))

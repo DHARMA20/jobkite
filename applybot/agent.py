@@ -277,7 +277,12 @@ class Agent:
         (Dec 5 Knowledgesprint: "ALTERNATE CONTACT NUMBER" got an invented number one digit off the real one; money and dates excepted)."""
         v = str(value or "").strip()
         dg = re.sub(r"\D", "", v)
-        if re.fullmatch(r"\s*\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}\s*", v):   # a date: only a birth date is a fact to compare (same day / month / year)
+        if re.search(r"graduat|passing (year|month|out)|year of passing|completion (year|month)", question or "", re.I) and not re.search(r"post ?grad|master|12|10|school", question or "", re.I):
+            years = {str(e.get("end_year")) for e in (self.run.profile or {}).get("education") or [] if e.get("end_year")}   # Dec 23 form lab: the START of the course was typed
+            said = re.findall(r"\b(?:19|20)\d\d\b", v)
+            if years and said and not set(said) & years:
+                return False
+        if re.fullmatch(r"\s*\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}([ T]\d{1,2}:\d{2}(:\d{2})?( ?[ap]m)?)?\s*", v, re.I):   # a date: only a birth date is a fact to compare (same day / month / year)
             if re.search(r"birth|dob", question or "", re.I):
                 dob = str(((self.run.profile or {}).get("personal") or {}).get("date_of_birth") or "")
                 return sorted(int(x) for x in re.findall(r"\d+", v)) == sorted(int(x) for x in re.findall(r"\d+", dob))
@@ -614,7 +619,7 @@ class Agent:
             if not q or re.match(r"^(search|type|select|enter|start typing)\b", q, re.I):
                 continue
             typ = {"combobox": "combobox", "listbox": "combobox", "spinbutton": "number"}.get(n.role, "text")
-            if n.extra.get("type") in ("date", "number", "email", "tel"):
+            if n.extra.get("type") in ("date", "number", "email", "tel", "month", "time", "datetime-local"):
                 typ = n.extra["type"]
             if n.role in ("group", "radiogroup", "switch"):
                 typ = "radio"

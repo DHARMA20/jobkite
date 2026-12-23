@@ -75,3 +75,36 @@ def test_picking_a_second_row_keeps_the_first(page):
         ref = next(n.ref for n in observe.parse(observe.tree(page)) if n.role == "option" and city in (n.name or n.value))
         assert tools.click(run, ref, city, [])["ok"]
     assert page.evaluate("[...s.selectedOptions].map(o => o.text)") == ["Pune", "Mumbai"]
+
+
+@pytest.mark.parametrize("label, kind, want", [
+    ("CGPA (out of 10)", "text", "7.8"), ("CGPA on a scale of 10", "text", "7.8"), ("CGPA", "text", "7.8"), ("GPA (out of 4)", "text", ""),
+    ("CGPA scale", "text", "10"), ("Maximum CGPA", "text", "10"),
+    ("Start date of your most recent job", "text", "01/2026"), ("Current company start date", "month", "2026-01"),
+    ("Start date", "text", None), ("Available from", "text", "30 days"), ("Preferred interview time", "time", "11:00"),
+])
+def test_standard_questions(label, kind, want):
+    hit = bank_answer({"label": label, "type": kind}, sample.profile())
+    if want is None:   # when can you begin: a day still to come
+        from datetime import date
+        assert date.fromisoformat(hit[0]) > date.today()
+    else:
+        assert hit[0] == want
+
+
+def test_a_date_box_gets_a_date():
+    from datetime import date
+    for q in ("Available from", "When are you available to start?", "Notice period start date"):
+        assert date.fromisoformat(bank_answer({"label": q, "type": "date"}, sample.profile())[0]) > date.today()
+
+
+def test_graduation_year_is_checked():
+    from applybot.agent import Agent
+
+    class Run:
+        profile = sample.profile()
+
+    a = Agent.__new__(Agent)
+    a.run = Run()
+    assert not a._fact_ok("Graduation month", "2022-08") and a._fact_ok("Graduation month", "2025-06")
+    assert a._fact_ok("Preferred interview time", "2026-12-28 11:00")

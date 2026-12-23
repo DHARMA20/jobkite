@@ -410,8 +410,18 @@ def _tree_options(page) -> list:
 
     nodes = observe.parse(observe.tree(page))
     out = []
+    native: dict[int, bool] = {}   # a pick-several <select> drawn on the page is a field of its own, never the list another field opened
+
+    def is_native(i: int) -> bool:
+        if i not in native:
+            try:
+                native[i] = nodes[i].role == "listbox" and bool(nodes[i].ref) and page.locator(f"aria-ref={nodes[i].ref}").evaluate("e => e.tagName", timeout=800) == "SELECT"
+            except Exception:  # noqa: BLE001
+                native[i] = False
+        return native[i]
+
     for n in nodes:
-        if n.role != "option" or not n.ref or not (n.name or n.value):
+        if n.role != "option" or not n.ref or not (n.name or n.value) or (n.parent >= 0 and is_native(n.parent)):
             continue
         # rows of a CLOSED dropdown are not an open list: a native <select> prints its options under its collapsed combobox, sometimes through a
         # listbox in between (Dec 5 DataArt: the phone-country select's 245 countries were read as the Location list's rows, every time)

@@ -27,7 +27,7 @@ On Windows set `PYTHONIOENCODING=utf-8`.
 | The AI prompts and calls, model order | `jobkite/jobs/llm_filter.py` |
 | The interview that builds a search | `jobkite/apply/interview.py` |
 | Resume to profile | `jobkite/apply/onboarding.py`; facts for the tailored resume: `resume_facts.py`, layout and checks: `resume_builder.py` |
-| Answers to form questions | `applybot/answerbank.py`, `applybot/person.py`; for the extension also `jobkite/apply/applicant.py` |
+| Answers to form questions | `applybot/answerbank.py`, `applybot/person.py`, `applybot/degrees.py` (degree names and levels); for the extension also `jobkite/apply/applicant.py` |
 | Reading job sites | `jobkite/jobs/free_boards.py`, `ats_jobs.py`, `apify_jobs.py`; schedules in `live_poller.py` |
 | Applying inside job sites | `jobkite/apply/autoapply.py`, `extension/background.js`, `agent.js`, `content.js` |
 | Applying on company sites | `applybot/engine.py`, `agent.py` (decide), `observe.py` (read), `tools.py` (act) |
