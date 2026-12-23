@@ -976,9 +976,7 @@ def _school_block(f: dict[str, Any], a: dict[str, Any], profile: dict[str, Any],
     elif school is not None and f.get("options") and re.search(r"\bdegree\b|qualification|level of education", label, re.I):
         deg = str(rows[school].get("degree") or "")
         if not re.search(r"\b(x|xii|10th|12th|ssc|hsc|icse|cbse)\b", deg, re.I):   # his degree in full words first ("Bachelor of Engineering"), then the general one
-            from applybot.answerbank import alts
-            low = {str(o).strip().lower(): str(o) for o in f["options"]}
-            hit = next((low[v.lower()] for v in [*sorted(alts(deg), key=len, reverse=True), deg] if v.lower() in low), "")
+            hit = alias_match(deg, [str(o) for o in f["options"]])
             if hit:
                 a.update(value=hit, needs_review=False, source="profile")
             return

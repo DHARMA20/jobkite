@@ -380,6 +380,9 @@ class Agent:
                 return False
             if n.role in ("radio", "checkbox", "switch"):
                 return True
+            if n.role == "option":   # a row of a pick-several list drawn on the page (<select multiple>): one more answer, the page stays
+                box = refs.get(nodes[n.parent].ref) if 0 <= n.parent < len(nodes) else None
+                return bool(box is not None and box.role == "listbox" and box.extra.get("multi") and box.extra.get("tag") == "select")
             if n.role == "button" and ("pressed" in n.attrs or "pressed=mixed" in n.attrs or any(x.startswith("pressed") for x in n.attrs)):
                 return True
             par = nodes[n.parent] if 0 <= n.parent < len(nodes) else None
@@ -605,7 +608,7 @@ class Agent:
         (Dec 5 OpenAI dry run: the model typed a start date in the past)."""
         from .answerbank import bank_answer
         for i, n in enumerate(nodes):
-            if n.role not in ("textbox", "searchbox", "combobox", "spinbutton", "listbox") and not (n.role in ("group", "radiogroup") and n.name):
+            if n.role not in ("textbox", "searchbox", "combobox", "spinbutton", "listbox", "switch") and not (n.role in ("group", "radiogroup") and n.name):
                 continue
             q = observe.question_of(nodes, i) if n.role not in ("group", "radiogroup") else n.name
             if not q or re.match(r"^(search|type|select|enter|start typing)\b", q, re.I):
@@ -613,7 +616,7 @@ class Agent:
             typ = {"combobox": "combobox", "listbox": "combobox", "spinbutton": "number"}.get(n.role, "text")
             if n.extra.get("type") in ("date", "number", "email", "tel"):
                 typ = n.extra["type"]
-            if n.role in ("group", "radiogroup"):
+            if n.role in ("group", "radiogroup", "switch"):
                 typ = "radio"
             blk = n.extra.get("block") or (0, 0, "")
             try:

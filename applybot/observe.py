@@ -220,7 +220,7 @@ _ENRICH_JS = """e => {
     if (v) sv = v.innerText.replace(/\\s+/g, ' ').trim().slice(0, 160); }
   const grp = t === 'checkbox' ? (e.name || (/\\[\\]/.test(e.id) ? e.id.split('[]')[0] : '')) : '';
   const multi = !!(e.multiple || (e.closest && e.closest('[data-automation-id=multiSelectContainer]')));
-  return {tag, type: t, req, inv, err: err.trim().slice(0, 160), ro, ph: (e.getAttribute('placeholder') || '').slice(0, 60),
+  return {tag, type: t, pop: /^(listbox|true|menu|tree|grid)$/.test(e.getAttribute('aria-haspopup') || ''), req, inv, err: err.trim().slice(0, 160), ro, ph: (e.getAttribute('placeholder') || '').slice(0, 60),
           wd: e.getAttribute('data-automation-id') || '', multi, max: e.maxLength > 0 && e.maxLength < 1000 ? e.maxLength : 0, q, chips, sv, grp, hid: !!(e.closest && e.closest('[aria-hidden=true]')),
           ce: e.isContentEditable ? (e.innerText || '').trim().slice(0, 200) : null};
 }"""
@@ -230,7 +230,8 @@ def enrich(page, nodes: list[Node], limit: int = 300) -> None:   # Workday My Ex
     """For every fillable element: required / error text / read-only / input type (one small read per element; ~3-6 ms each)."""
     n = 0
     for nd in nodes:
-        if nd.role not in FILLABLE or not nd.ref:
+        # a button with no words of its own is often a dropdown (Material UI draws an empty box): its question is the label above it
+        if not nd.ref or (nd.role not in FILLABLE and not (nd.role == "button" and not re.search(r"\w", nd.name or ""))):
             continue
         n += 1
         if n > limit:
@@ -241,6 +242,12 @@ def enrich(page, nodes: list[Node], limit: int = 300) -> None:   # Workday My Ex
             continue
     for nd in nodes:
         q = str(nd.extra.get("q") or "")
+        if nd.role == "button" and not re.search(r"\w", nd.name or ""):   # an icon button takes no question from its neighbours, only a list button does
+            if not nd.extra.get("pop"):
+                nd.extra = {}
+            elif q.endswith("*"):
+                nd.extra["req"] = True
+            continue
         if nd.role in FILLABLE and re.search(r"\*\s*$", (nd.name or "") + " " + q):   # a name / question ending in '*' = required on most portals
             nd.extra["req"] = True
         if nd.extra.get("chips") and not nd.value:   # a search list's choice is its chips
@@ -537,7 +544,7 @@ def empty_required(nodes: list[Node]) -> list[Node]:
                     a in x.attrs for x in pills for a in ("pressed", "checked", "selected")):
                 out.append(n)
             continue
-        if n.role not in FILLABLE or n.extra.get("hid") or not n.extra.get("req") or n.extra.get("ro") or "disabled" in n.attrs:
+        if (n.role not in FILLABLE and not n.extra.get("pop")) or n.extra.get("hid") or not n.extra.get("req") or n.extra.get("ro") or "disabled" in n.attrs:
             continue
         if n.role == "radio":
             g = n.parent

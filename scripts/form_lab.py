@@ -29,7 +29,16 @@ def tokens(p: dict) -> dict:
     pe, edu = p["personal"], (p.get("education") or [{}])[0]
     dob = str(pe.get("date_of_birth") or "")
     y, m, d = (dob.split("-") + ["", "", ""])[:3]
-    return {"$first_name": pe.get("first_name", ""), "$last_name": pe.get("last_name", ""), "$email": pe.get("email", ""), "$phone": pe.get("phone", ""),
+    jp, job = p.get("job_preferences") or {}, (p.get("experience") or [{}])[0]
+    days = int((re.findall(r"\d+", str(jp.get("notice_period") or "")) or ["0"])[0])
+    places = [x.strip() for x in str(jp.get("preferred_locations") or "").split(",") if x.strip()]
+    short = re.sub(r"[^a-z]", "", str(edu.get("degree", "")).lower())
+    from tests.mock_portals.lab_spec import DEGREES
+    return {"$ctc": str(jp.get("expected_ctc_lpa", "")), "$curctc": str(jp.get("current_ctc_lpa", "")), "$notice_days": str(days), "$notice_months": str(round(days / 30)),
+            "$notice": f"{days} days" if days else "Immediate", "$gradyear": str(edu.get("end_year", "")), "$edustart": str(edu.get("start_year", "")),
+            "$jobyear": str(job.get("start_year", "")), "$places": places, "$places_home": [*places, pe.get("city", "")],
+            "$degree": next((x for x in DEGREES if short and f"({short})" in re.sub(r"[^a-z()]", "", x.lower())), str(edu.get("degree", ""))),
+            "$first_name": pe.get("first_name", ""), "$last_name": pe.get("last_name", ""), "$email": pe.get("email", ""), "$phone": pe.get("phone", ""),
             "$city": pe.get("city", ""), "$state": pe.get("state", ""), "$pincode": pe.get("pincode", ""), "$cgpa": str(edu.get("cgpa", "")),
             "$field": edu.get("field", ""), "$dob": dob, "$dob_dmy": f"{d}/{m}/{y}",
             "$address": str(pe.get("address", "")).split(",")[0]}
@@ -41,7 +50,17 @@ def norm(x) -> str:
 
 def check(cond, got, T: dict) -> bool:
     kind = cond[0]
-    arg = [T.get(a, a) if isinstance(a, str) else a for a in cond[1:]]
+    def fill(a):   # "$city, $state" and ["$ctc", "$ctc LPA"] too, the longest name first ($notice_days before $notice)
+        if isinstance(a, list):
+            return [fill(x) for x in a]
+        if not isinstance(a, str) or a in T:
+            return T.get(a, a) if isinstance(a, str) else a
+        for k in sorted(T, key=len, reverse=True):
+            if isinstance(T[k], str):
+                a = a.replace(k, T[k])
+        return a
+
+    arg = [fill(a) for a in cond[1:]]
     if kind == "any":
         return True
     if kind == "absent":

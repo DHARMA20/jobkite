@@ -180,9 +180,43 @@ def _set_workday_date(page, loc, value: str) -> bool:
     return False
 
 
+_STEPPER = """(e, up) => { for (let a = e.parentElement, i = 0; a && i < 4; a = a.parentElement, i++) {
+    if (a.querySelectorAll('input:not([type=hidden]),select,textarea').length > 1) return null;   // another field's buttons
+    const name = b => ((b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')).trim().toLowerCase();
+    const bs = [...a.querySelectorAll('button,[role=button]')];
+    const plus = bs.find(b => /^\\+|\\b(increase|increment|plus|add one)\\b/.test(name(b))), minus = bs.find(b => /^[-\u2212\u2013]|\\b(decrease|decrement|minus|reduce)\\b/.test(name(b)));
+    if (plus && minus) return up ? plus : minus; } return null; }"""
+
+
+def step_to(page, loc, value: str) -> bool:
+    """A number box that takes no typing, only its own + and - buttons (a read-only counter): press them until it shows the value."""
+    try:
+        want, have = float(value), float(_read(loc) or 0)
+        for _ in range(60):
+            if have == want:
+                return True
+            btn = loc.evaluate_handle(_STEPPER, want > have).as_element()
+            if btn is None:
+                return False
+            btn.click(timeout=2000)
+            page.wait_for_timeout(60)
+            now = float(_read(loc) or 0)
+            if now == have or abs(now - want) >= abs(have - want):   # it does not move, or its steps jump past the value
+                return now == want
+            have = now
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def set_text(page, loc, value: str) -> bool:
     """fill() first; if the page did not keep the value (masked / React inputs) retype it key by key; last resort: events through JS."""
     _scroll(loc)
+    try:
+        if re.fullmatch(r"\d+(\.\d+)?", value) and loc.evaluate("e => !!e.readOnly", timeout=1500):
+            return step_to(page, loc, value)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         if loc.get_attribute("data-automation-id", timeout=1500) == "dateSectionMonth-input":
             return _set_workday_date(page, loc, value)
@@ -764,6 +798,33 @@ def _wd_add_one(page, loc, value: str, alts: list[str] | None, fallbacks: bool, 
     return allow_existing and _wd_selected(loc)
 
 
+_STILL_LOADING = re.compile(r"^\W*(loading|searching)", re.I)
+
+
+def fresh_rows(page, read, text, stale: list[str], hit=None, limit: float = 2.0) -> list:
+    """The rows that answer the search just typed. A list that asks a server keeps showing the PREVIOUS search's rows (or its "No results") for a
+    moment: reading those made a school that is in the list look missing. So wait until the rows change, or one of them is the answer (`hit`);
+    a new "No results" must stand for a moment, "Loading..." may take longer. read() -> rows, text(row) -> its words, stale = the words before typing."""
+    t0 = _time.time()
+    since_none, rows = 0.0, []
+    while True:
+        page.wait_for_timeout(100)
+        rows = read()
+        names = [text(r) for r in rows]
+        real = [n for n in names if n.strip() and not choose.NO_ROWS.match(n)]
+        if real and (names != stale or (hit and hit(names))):
+            return rows
+        now = _time.time()
+        if names and not real and names != stale and not any(_STILL_LOADING.match(n) for n in names):
+            since_none = since_none or now
+            if now - since_none > 0.5:
+                return rows
+        else:
+            since_none = 0.0
+        if now - t0 > (limit * 2 if any(_STILL_LOADING.match(n) for n in names) else limit) or over_budget():
+            return rows
+
+
 def set_combo(page, loc, value: str, alts: list[str] | None = None) -> bool:
     """Custom dropdown / search-box dropdown (Workday...): open it, type a NAME to filter (never '+91': the list is searched by name),
     click the option that means the same as value, and only call it done when the list has closed. Keyboard (Down + Enter) as a fallback."""
@@ -799,15 +860,18 @@ def set_combo(page, loc, value: str, alts: list[str] | None = None) -> bool:
         try:
             if not visible_options(page, loc):
                 click(page, loc)
+            opts = []
             if is_input:
+                stale = [t for _, t in visible_options(page, loc)]
                 page.keyboard.press("Control+A")
                 loc.press_sequentially(re.sub(r"\(.*\)", "", v).strip() or v, delay=15, timeout=6000)
-            opts = []
-            for _ in range(20):
-                page.wait_for_timeout(100)
-                opts = visible_options(page, loc)
-                if opts or over_budget():
-                    break
+                opts = fresh_rows(page, lambda: visible_options(page, loc), lambda r: r[1], stale, lambda n: best_option(n, full_value) or best_option(n, v))
+            else:
+                for _ in range(20):
+                    page.wait_for_timeout(100)
+                    opts = visible_options(page, loc)
+                    if opts or over_budget():
+                        break
             if is_input and (not opts or all(re.match(r"^\W*(no (options?|results?|matches)( found)?)\W*$", t, re.I) for _, t in opts)):
                 # typing the whole answer filtered the list to nothing ("No, I am not a protected veteran" is not inside the
                 # option "I am not a protected veteran"): clear the filter and choose from the FULL list instead

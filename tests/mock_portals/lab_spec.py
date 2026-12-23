@@ -67,12 +67,12 @@ def pages(colleges: list[str]) -> dict[str, dict]:
     P["numbers"] = {"title": "Experience and salary", "fields": [
         {"key": "years", "kind": "text", "intOnly": True, "label": "Total years of professional experience", "style": "for", "req": True, "expect": ("in", ["0", "1"])},
         {"key": "cgpa", "kind": "text", "label": "CGPA (out of 10)", "style": "above", "req": True, "expect": ("eq", "$cgpa")},
-        {"key": "ctc", "kind": "text", "label": "Expected CTC (in LPA)", "style": "for", "req": True, "expect": ("in", ["4", "4.0", "4 LPA"])},
-        {"key": "curctc", "kind": "text", "label": "Current CTC (in LPA)", "style": "wrap", "req": True, "expect": ("in", ["0", "1", "0.0", "NA", "N/A"])},
+        {"key": "ctc", "kind": "text", "label": "Expected CTC (in LPA)", "style": "for", "req": True, "expect": ("in", ["$ctc", "$ctc LPA"])},
+        {"key": "curctc", "kind": "text", "label": "Current CTC (in LPA)", "style": "wrap", "req": True, "expect": ("in", ["$curctc", "$curctc LPA"])},
         {"key": "salary", "kind": "salary", "label": "Expected annual salary", "style": "above", "req": True, "expect": ("has", "INR")},
         {"key": "mobile_cc", "kind": "phonecc", "codes": CODES, "label": "Phone", "style": "for", "req": True, "expect": ("has", "+91")},
-        {"key": "notice_days", "kind": "text", "intOnly": True, "label": "Notice period (in days)", "style": "for", "req": True, "expect": ("eq", "0")},
-        {"key": "gradyear", "kind": "text", "intOnly": True, "max": 4, "label": "Year of graduation", "style": "placeholder", "req": True, "expect": ("eq", "2026")},
+        {"key": "notice_days", "kind": "text", "intOnly": True, "label": "Notice period (in days)", "style": "for", "req": True, "expect": ("eq", "$notice_days")},
+        {"key": "gradyear", "kind": "text", "intOnly": True, "max": 4, "label": "Year of graduation", "style": "placeholder", "req": True, "expect": ("eq", "$gradyear")},
     ]}
     # 3. native selects: short, huge with groups, late options, placeholder
     P["native_selects"] = {"title": "Basic information", "fields": [
@@ -80,9 +80,9 @@ def pages(colleges: list[str]) -> dict[str, dict]:
         {"key": "country", "kind": "select", "groups": {"Popular": ["United States", "United Kingdom"], "All countries": COUNTRIES}, "label": "Country of residence",
          "style": "for", "req": True, "expect": ("eq", "India")},
         {"key": "state", "kind": "select", "options": STATES, "lateMs": 1500, "label": "State", "style": "above", "req": True, "expect": ("eq", "$state")},
-        {"key": "notice", "kind": "select", "options": NOTICE, "label": "Notice period", "style": "table", "req": True, "expect": ("eq", "Immediate")},
+        {"key": "notice", "kind": "select", "options": NOTICE, "label": "Notice period", "style": "table", "req": True, "expect": ("eq", "$notice")},
         {"key": "degree", "kind": "select", "options": DEGREES, "placeholder": "-- choose --", "label": "Highest qualification", "style": "labelledby", "req": True,
-         "expect": ("eq", "Bachelor of Engineering (B.E.)")},
+         "expect": ("eq", "$degree")},
         {"key": "auth", "kind": "select", "options": ["Yes", "No"], "label": "Are you legally authorized to work in India?", "style": "for", "req": True, "expect": YES},
         {"key": "spons", "kind": "select", "options": ["Yes", "No"], "label": "Will you now or in the future require visa sponsorship?", "style": "for", "req": True, "expect": NO},
         {"key": "source", "kind": "select", "options": SOURCES, "label": "How did you hear about us?", "style": "for", "req": False, "expect": ("nonempty",)},
@@ -93,19 +93,19 @@ def pages(colleges: list[str]) -> dict[str, dict]:
         {"key": "c_state", "kind": "listbox", "options": STATES, "label": "State / Province", "style": "above", "req": True, "expect": ("eq", "$state")},
         {"key": "c_code", "kind": "popsearch", "options": COUNTRY_CODES, "label": "Country phone code", "style": "for", "req": True, "expect": ("has", "+91")},
         {"key": "c_field", "kind": "listbox", "options": FIELDS, "label": "Field of study", "style": "for", "req": True, "expect": ("eq", "$field")},
-        {"key": "c_degree", "kind": "listbox", "options": DEGREES, "label": "Degree", "style": "labelledby", "req": True, "expect": ("eq", "Bachelor of Engineering (B.E.)")},
+        {"key": "c_degree", "kind": "listbox", "options": DEGREES, "label": "Degree", "style": "labelledby", "req": True, "expect": ("eq", "$degree")},
         {"key": "c_gender", "kind": "listbox", "options": ["Male", "Female", "Prefer not to say"], "label": "Gender", "style": "aria", "req": False, "expect": ("eq", "Male")},
     ]}
     # 5. type-ahead boxes of every behaviour
     P["typeahead"] = {"title": "Where are you based", "fields": [
-        {"key": "t_city", "kind": "combo", "mode": "filter", "options": CITY_ROWS, "free": True, "label": "Location", "style": "for", "req": True, "expect": ("has", "Pune, Maharashtra")},
-        {"key": "t_min", "kind": "combo", "mode": "min", "min": 3, "options": CITIES, "pick": True, "label": "City (type at least 3 letters)", "style": "for", "req": True, "expect": ("eq", "Pune")},
+        {"key": "t_city", "kind": "combo", "mode": "filter", "options": CITY_ROWS, "free": True, "label": "Location", "style": "for", "req": True, "expect": ("has", "$city, $state")},
+        {"key": "t_min", "kind": "combo", "mode": "min", "min": 3, "options": CITIES, "pick": True, "label": "City (type at least 3 letters)", "style": "for", "req": True, "expect": ("eq", "$city")},
         {"key": "t_async", "kind": "combo", "mode": "async", "options": colleges, "pick": True, "maxRows": 20, "label": "College", "style": "above", "req": True,
          "expect": ("in", ["Government Engineering College, Allahabad"])},
         {"key": "t_enter", "kind": "combo", "mode": "enter", "options": FIELDS, "pick": True, "label": "Specialisation", "style": "for", "req": True, "expect": ("eq", "$field")},
-        {"key": "t_open", "kind": "combo", "mode": "open", "options": NOTICE, "pick": True, "label": "When can you join?", "style": "for", "req": True, "expect": ("eq", "Immediate")},
+        {"key": "t_open", "kind": "combo", "mode": "open", "options": NOTICE, "pick": True, "label": "When can you join?", "style": "for", "req": True, "expect": ("eq", "$notice")},
         {"key": "t_pickonly", "kind": "combo", "mode": "filter", "options": ["Bengaluru", "Mumbai", "Pune"], "pick": True, "label": "Preferred office", "style": "above", "req": True,
-         "expect": ("eq", "Pune")},
+         "expect": ("in", "$places")},
     ]}
     # 6. dependent and nested lists
     P["nested"] = {"title": "Address and education area", "fields": [
@@ -140,8 +140,8 @@ def pages(colleges: list[str]) -> dict[str, dict]:
         {"key": "d_dob", "kind": "date", "label": "Date of birth", "style": "for", "req": True, "expect": ("eq", "$dob")},
         {"key": "d_mask", "kind": "datemask", "label": "Date of birth (DD/MM/YYYY)", "style": "for", "req": True, "expect": ("eq", "$dob_dmy")},
         {"key": "d_sel", "kind": "dateselects", "label": "Date of birth", "style": "above", "req": True, "expect": ("eq", "$dob")},
-        {"key": "d_month", "kind": "date", "type": "month", "label": "Graduation month", "style": "for", "req": True, "expect": ("year", "2026")},
-        {"key": "d_spin", "kind": "datespin", "label": "Start date of your most recent job", "style": "above", "req": True, "expect": ("has", "2026")},
+        {"key": "d_month", "kind": "date", "type": "month", "label": "Graduation month", "style": "for", "req": True, "expect": ("year", "$gradyear")},
+        {"key": "d_spin", "kind": "datespin", "label": "Start date of your most recent job", "style": "above", "req": True, "expect": ("has", "$jobyear")},
         {"key": "d_cal", "kind": "calendar", "label": "Earliest start date", "style": "for", "req": True, "expect": ("date_future",)},
         {"key": "d_min", "kind": "date", "min": "today", "label": "Available from", "style": "for", "req": True, "expect": ("date_future",)},
     ]}
@@ -174,7 +174,7 @@ def pages(colleges: list[str]) -> dict[str, dict]:
     P["modal"] = {"title": "Python Developer", "modal": True, "submit": "Send", "fields": [
         {"key": "m_name", "kind": "text", "label": "Name", "style": "for", "req": True, "expect": ("eq", "$first_name")},
         {"key": "m_surname", "kind": "text", "label": "Surname", "style": "for", "req": True, "expect": ("eq", "$last_name")},
-        {"key": "m_loc", "kind": "combo", "mode": "filter", "options": ["Bengaluru", "Pune", "Remote"], "pick": True, "label": "Location", "style": "for", "req": True, "expect": ("eq", "Pune")},
+        {"key": "m_loc", "kind": "combo", "mode": "filter", "options": ["Bengaluru", "Nagpur", "Pune", "Remote"], "pick": True, "label": "Location", "style": "for", "req": True, "expect": ("in", "$places_home")},
         {"key": "m_level", "kind": "listbox", "options": ["Trainee", "Junior", "Middle", "Senior"], "label": "Level", "style": "above", "req": True, "expect": ("in", ["Trainee", "Junior"])},
         {"key": "m_cv", "kind": "file", "variant": "drop", "label": "Attach your resume", "style": "above", "req": True, "expect": ("has", ".pdf")},
         {"key": "m_consent", "kind": "check", "label": "I consent to the processing of personal data", "req": True, "expect": ("true",)},
@@ -182,7 +182,7 @@ def pages(colleges: list[str]) -> dict[str, dict]:
     # 14. repeatable education: only the degree (no school rows), one block
     P["repeat"] = {"title": "Education history", "fields": [
         {"key": "e", "kind": "repeat", "label": "Education", "expect": None},
-    ], "extra_expect": {"e_count": ("count", 1), "e_0_school": ("has", "Government Engineering College"), "e_0_degree": ("nonempty",), "e_0_from": ("eq", "2022")}}
+    ], "extra_expect": {"e_count": ("count", 1), "e_0_school": ("has", "Government Engineering College"), "e_0_degree": ("nonempty",), "e_0_from": ("eq", "$edustart")}}
     # 15. a REQUIRED fact the profile does not have: must be asked, never invented
     P["unknown_fact"] = {"title": "Identity", "expect_status": "needs_you", "fields": [
         {"key": "u_name", "kind": "text", "label": "First name", "style": "for", "req": True, "expect": ("eq", "$first_name")},
@@ -201,10 +201,10 @@ def pages(colleges: list[str]) -> dict[str, dict]:
         {"key": "w_multi", "kind": "multiselect", "options": ["Chennai", "Delhi", "Hyderabad", "Kolkata", "Mumbai", "Pune"], "label": "Preferred locations (hold Ctrl to pick several)",
          "style": "for", "req": True, "expect": ("list_has", "Pune")},
         {"key": "w_stars", "kind": "stars", "label": "Rate your English communication", "style": "above", "req": True, "expect": ("range", 3, 5)},
-        {"key": "w_step", "kind": "stepper", "start": 3, "label": "Notice period (months)", "style": "for", "req": True, "expect": ("eq", "0")},
+        {"key": "w_step", "kind": "stepper", "start": 3, "label": "Notice period (months)", "style": "for", "req": True, "expect": ("eq", "$notice_months")},
         {"key": "w_time", "kind": "time", "label": "Preferred interview time", "style": "for", "req": True, "expect": ("nonempty",)},
         {"key": "w_s2", "kind": "select2", "options": COUNTRIES, "label": "Nationality (country)", "style": "for", "req": True, "expect": ("eq", "India")},
-        {"key": "w_mui", "kind": "muiselect", "options": DEGREES, "label": "Highest degree", "style": "above", "req": True, "expect": ("eq", "Bachelor of Engineering (B.E.)")},
+        {"key": "w_mui", "kind": "muiselect", "options": DEGREES, "label": "Highest degree", "style": "above", "req": True, "expect": ("eq", "$degree")},
         {"key": "w_atleast", "kind": "atleast", "min": 2, "options": ["Python", "SQL", "Kotlin", "Swift", "Ruby"], "label": "Select at least 2 technologies you know", "style": "above",
          "req": True, "expect": [("list_has", "Python"), ("list_has", "SQL"), ("list_not", ["Kotlin", "Swift", "Ruby"])]},
     ]}
@@ -234,8 +234,8 @@ def pages(colleges: list[str]) -> dict[str, dict]:
             {"key": "z_first", "kind": "text", "label": "First name", "style": "for", "req": True, "expect": ("eq", "$first_name")},
             {"key": "z_phone", "kind": "phonecc", "codes": CODES, "label": "Phone", "style": "for", "req": True, "expect": ("has", "+91")}]},
         {"name": "Education", "fields": [
-            {"key": "z_degree", "kind": "listbox", "options": DEGREES, "label": "Degree", "style": "for", "req": True, "expect": ("eq", "Bachelor of Engineering (B.E.)")},
-            {"key": "z_year", "kind": "datespin", "label": "Graduation date", "style": "above", "req": True, "expect": ("has", "2026")}]},
+            {"key": "z_degree", "kind": "listbox", "options": DEGREES, "label": "Degree", "style": "for", "req": True, "expect": ("eq", "$degree")},
+            {"key": "z_year", "kind": "datespin", "label": "Graduation date", "style": "above", "req": True, "expect": ("has", "$gradyear")}]},
         {"name": "Questions", "fields": [
             {"key": "z_auth", "kind": "pills", "options": ["Yes", "No"], "label": "Are you authorized to work in India?", "style": "for", "req": True, "expect": YES},
             {"key": "z_why", "kind": "textarea", "label": "Why this role?", "style": "for", "req": True, "expect": ("len", 40)}]},

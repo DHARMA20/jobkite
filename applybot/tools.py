@@ -466,6 +466,10 @@ def _search_categories(page, loc, value: str, forms: list, cats: list, t_end: fl
     return None
 
 
+def _row_names(rows: list) -> list[str]:
+    return [(o.name or o.value or "") for o in rows]
+
+
 def _own_rows(loc, opts: list) -> list:
     """Only the rows of the list THIS control opens (aria-controls / aria-owns names it): another field's list left open on the page is not
     this field's list (form lab: the College search popup was still open and its rows were read as Specialisation's options)."""
@@ -794,8 +798,10 @@ def tree_pick(page, loc, ref: str, inf: dict, value: str) -> dict | None:
         done.add(q)
         try:
             act._scroll(loc)
+            stale: list[str] = []
             if typed_box:
                 act.mouse(page, loc, timeout=3000)
+                stale = _row_names(_own_rows(loc, _tree_options(page)))
                 page.keyboard.press("Control+A")
                 if q:
                     loc.press_sequentially(q, delay=15, timeout=8000)
@@ -819,12 +825,8 @@ def tree_pick(page, loc, ref: str, inf: dict, value: str) -> dict | None:
                         page.wait_for_timeout(600)
                     except Exception:  # noqa: BLE001
                         pass
-            opts = []
-            for _ in range(10):
-                page.wait_for_timeout(200)
-                opts = _own_rows(loc, _tree_options(page))
-                if opts:
-                    break
+            opts = act.fresh_rows(page, lambda: _own_rows(loc, _tree_options(page)), lambda o: o.name or o.value or "", stale if q else [],
+                                  lambda n: _pick_row(value, n) or any(_pick_row(f, n) for f in forms))
             if opts and not typed_box and not _pick_row(value, [(o.name or o.value) for o in opts]):
                 opts = _scroll_list(page, opts, value)   # a long list draws only some rows: scroll it while reading
             if not opts and typed_box:   # some search lists answer only on Enter
@@ -905,14 +907,11 @@ def _type_with_suggestions(page, loc, ref: str, inf: dict, value: str) -> dict |
                 break
             act._scroll(loc)
             act.mouse(page, loc, timeout=3000)
+            stale = _row_names(_own_rows(loc, _tree_options(page)))
             page.keyboard.press("Control+A")
             loc.press_sequentially(q, delay=12, timeout=10000)
-            rows: list = []
-            for _ in range(10):
-                page.wait_for_timeout(200)
-                rows = _own_rows(loc, _tree_options(page))
-                if rows:
-                    break
+            rows = act.fresh_rows(page, lambda: _own_rows(loc, _tree_options(page)), lambda o: o.name or o.value or "", stale,
+                                  lambda n: choose.match_option(value, n))
             if not rows and (inf.get("role") == "combobox" or inf.get("auto") in ("list", "both")):
                 # some search boxes search only on Enter (Workday-style typeaheads; form lab 'Specialisation'): Enter in a COMBOBOX starts its
                 # search (a plain text box is never sent Enter: that could submit the form)
@@ -923,7 +922,7 @@ def _type_with_suggestions(page, loc, ref: str, inf: dict, value: str) -> dict |
                     if rows:
                         break
             names = [(o.name or o.value) for o in rows]
-            offered = names or offered
+            offered = [n for n in names if not choose.NO_ROWS.match(n)] or offered
             pick = choose.match_option(value, names) if names else ""
             if pick:
                 o = next(o for o in rows if (o.name or o.value) == pick)
@@ -935,6 +934,9 @@ def _type_with_suggestions(page, loc, ref: str, inf: dict, value: str) -> dict |
             if not forms:
                 break
         if _pick_only_box(loc):   # "Choose from list": typed text is not an answer here (the page said "This field is required" on Send)
+            page.keyboard.press("Control+A")   # nor may it stay: the box then looked answered ("already holds ...")
+            page.keyboard.press("Delete")
+            page.wait_for_timeout(150)
             _close_list(page, loc)
             if not offered:   # it never showed a list to us: let the other pickers (open it with a click, read its rows) try
                 return None
@@ -1090,6 +1092,14 @@ def click(run, ref: str, name: str, empty_required: list[str]) -> dict:
     g = gate(run, name, inf, empty_required)
     if g:
         return g
+    if inf.get("tag") == "option":
+        # a row of a native <select>: a mouse click on a pick-several list DROPS the rows chosen before (Dec 23 form lab: Pune, Mumbai, Pune... 22 turns)
+        got = loc.evaluate("""e => { const s = e.closest('select'); if (!s || e.disabled) return null;
+            if (!s.multiple) s.value = e.value; else e.selected = true;
+            s.dispatchEvent(new Event('input', {bubbles: true})); s.dispatchEvent(new Event('change', {bubbles: true}));
+            return [...s.selectedOptions].map(o => (o.textContent || '').trim()); }""", timeout=2000)
+        if got is not None:
+            return {"ok": True, "detail": f"the list now holds {got}"}
     if _behind_open_form(loc):
         # Dec 5 DataArt: with the application dialog open the model pressed "Apply for the job" BEHIND it; the fallback DOM click went through,
         # the dialog closed and every answer was typed again (3x). The page behind a form dialog is not part of this step.

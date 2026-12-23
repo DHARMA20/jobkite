@@ -14,7 +14,7 @@ import re
 import time
 from typing import Any
 
-from . import person, actions as act
+from . import degrees, person, actions as act
 from .answers import match_option, resolve
 from .classify import FINAL, NEXT
 from .snap import locate, snapshot
@@ -192,8 +192,10 @@ def _degree_option(options: list[str], degree: str) -> str:
     if exact:
         return exact
     d = degree.lower()
-    level = r"bachelor" if re.search(r"b\.?\s?e\b|b\.?\s?tech|bachelor", d) else r"master" if re.search(r"master|m\.?\s?tech|\bm\.?\s?e\b", d) else \
-        r"diploma" if "diploma" in d else r"high school|secondary|xii|12|hsc"
+    level = {"bachelor": "bachelor", "master": "master", "doctorate": "doctor|ph", "diploma": "diploma"}.get(degrees.level_of(degree)) or \
+        (r"high school|secondary|xii|12|hsc" if re.search(r"school|secondary|\bxi*\b|1[02]|hsc|ssc|cbse|icse", d) else "")
+    if not level:   # a degree nobody here knows is never "High school": the page's AI or the owner decides
+        return ""
     # a level row is generic ("Bachelor's", "Bachelors Degree", "Bachelor's or equivalent"), not another subject ("Bachelor of Arts / Commerce / Science")
     generic = [o for o in options if re.search(level, o, re.I) and not re.search(r"\bof\b|\bin\b|arts|commerce|science|business|law|medicine|education", o, re.I)]
     return generic[0] if len(generic) == 1 else ""
@@ -311,8 +313,8 @@ def _generic(run, snap: dict, skip: set[str]) -> int:
     try:
         for f in fields:
             a = ans.get(f["id"])
-            if not a or not a.get("value") or f.get("disabled") or f.get("readonly"):
-                continue
+            if not a or not a.get("value") or f.get("disabled") or (f.get("readonly") and not re.fullmatch(r"\d+(\.\d+)?", str(a["value"]))):
+                continue   # a read-only box with a number may be a counter with + and - buttons (act.step_to)
             if time.time() - t0 > CODE_FILL_S:
                 run.log(f"code fill: {CODE_FILL_S} s used, the AI takes the rest of the page")
                 break

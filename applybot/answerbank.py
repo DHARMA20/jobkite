@@ -14,7 +14,7 @@ import unicodedata
 from datetime import date, timedelta
 from typing import Any, Callable
 
-from . import person as who
+from . import degrees, person as who
 
 
 def _n(text: str) -> str:
@@ -34,8 +34,6 @@ _GROUPS: list[list[str]] = [
     ["no", "n", "false", "no i am not", "no i do not", "no i don t"],
     ["mobile", "cell", "cell phone", "mobile phone", "personal mobile", "phone mobile"],
     ["full time", "full-time", "permanent", "fulltime", "regular full time", "full time employee"],
-    ["bachelor s degree", "bachelors", "bachelor", "bachelor of engineering", "bachelor of technology", "b.e", "be", "b.e.", "b.tech", "btech",
-     "b tech", "undergraduate", "ug", "bachelor degree", "engineering degree", "bachelor s", "bachelors degree"],
     ["information technology", "it", "b.e. it", "be it", "b.e. information technology", "computer science and information technology"],
     ["bangalore", "bengaluru", "bengaluru karnataka", "bangalore karnataka", "blr"],
     ["mumbai", "bombay", "navi mumbai"],
@@ -91,6 +89,10 @@ def alias_match(value: str, options: list[str]) -> str:
     v = _n(value)
     if not v or not options:
         return ""
+    if degrees.degree_of(value) or degrees.level_of(value):   # degrees have their own table: B.Tech is not B.E. when the list offers both
+        hit = degrees.match(value, options)
+        if hit:
+            return hit
     norm = {o: _n(o) for o in options if str(o).strip()}
     alts = [v] + [a for a in _ALIAS.get(v, []) if a != v]
     # whole-option equality first
@@ -126,7 +128,7 @@ def alias_match(value: str, options: list[str]) -> str:
 
 def alts(value: str) -> list[str]:
     """Other wordings of the same answer (for a typeahead dropdown whose options the page does not show up front)."""
-    out: list[str] = []
+    out: list[str] = degrees.names(value)
     for a in _ALIAS.get(_n(value), []):
         if a != _n(value) and a not in _STRICT_ONLY and len(a) >= 2 and a not in out:
             out.append(a)
@@ -288,6 +290,12 @@ def _start_date(p: dict[str, Any]) -> str:
     return "" if days is None else (date.today() + timedelta(days=max(14, days))).isoformat()
 
 
+def _notice_in(p: dict[str, Any], unit: int) -> str:
+    """The notice period in months (30) or whole weeks (7), as a number: 45 days = 1.5 months."""
+    days = who.notice_days(p)
+    return "" if days is None else str(round(days / 7)) if unit == 7 else f"{days / unit:.1f}".removesuffix(".0")
+
+
 def _studying(p: dict[str, Any]) -> str:
     m = re.search(r"(?:19|20)\d\d", who.pref(p, "graduation_year") or str((p.get("education") or [{}])[0].get("end_year") or ""))
     return "" if not m else ("Yes" if int(m.group(0)) > date.today().year else "No")
@@ -366,6 +374,8 @@ _r(r"(willing|open|ready|able) .{0,20}(travel)", _no_foreign(_yn("travel")))
 _r(r"(willing|open|ready|able|comfortable) .{0,25}(shift|night|rotational|24 ?x ?7|weekend)", _yn("shifts"))
 
 # --- written questions seen on "Application Questions" pages (Indian hiring forms)
+_r(r"notice period.{0,25}\bmonths?\b|\bmonths?\b.{0,25}notice period", lambda p, f, t: _notice_in(p, 30))
+_r(r"notice period.{0,25}\bweeks?\b|\bweeks?\b.{0,25}notice period", lambda p, f, t: _notice_in(p, 7))
 _r(r"notice period.{0,25}(days|day)\b|(days|day).{0,25}notice period|how many days.{0,30}join|join.{0,25}(in )?(how many )?days", lambda p, f, t: "" if who.notice_days(p) is None else str(who.notice_days(p)))
 _r(r"(primary|main|key|core|technical)( job| technical| tech)? skills?", lambda p, f, t: ", ".join(who.main_skills(p, 7)))
 _r(r"(secondary|other|additional)( job| technical| tech)? skills?", lambda p, f, t: who.pref(p, "other_skills") or ", ".join(who.main_skills(p, 14)[7:]))
@@ -424,9 +434,17 @@ _r(r"(convicted|conviction|criminal|felony|misdemeanou?r|pending (case|charges)|
 _r(r"^(?!.*(programming|coding|code|framework|tech|skill|stack)).*(languages? (known|you speak|spoken|proficien)|spoken languages|mother tongue|^languages?$)", _p("job_preferences", "languages"))
 _r(r"\benglish\b.*(proficien|level|fluen)|(proficien|level|fluen).*\benglish\b", _const("Fluent / Professional"))
 
+def _degree_row(p: dict[str, Any], f: dict[str, Any]) -> str:
+    """The page's own row for the highest degree ("Bachelor of Commerce (B.Com)"), '' when the options are unknown or none means it."""
+    rank = ["doctorate", "master", "bachelor", "diploma"]
+    have = [str(e.get("degree") or "") for e in p.get("education") or []]
+    best = min((d for d in have if degrees.level_of(d) in rank), key=lambda d: rank.index(degrees.level_of(d)), default="")
+    return degrees.match(best, [str(o) for o in f.get("options") or []]) if best else ""
+
+
 # --- education
 _r(r"^(highest )?(level of )?(education|qualification|degree)( level| completed| attained)?$|highest (level of )?(education|qualification|degree)|education level|qualification level|^qualification$|^degree( type| level)?$|^education$|level of education|^degree name|^education (degree|qualification)$",
-   lambda p, f, t: who.degree_level(p))
+   lambda p, f, t: _degree_row(p, f) or who.degree_level(p))
 _r(r"^(field of study|branch|specialization|specialisation|major|stream|discipline|area of study)( of study| name)?$|^(course|program|programme)( name| of study)?$|^degree (specialization|branch|field)|branch of (study|engineering)|^what (did you|are you) study|^subject$|^education (field of study|major|speciali[sz]ation|discipline)$",
    _edu("field"))
 def _university(p: dict[str, Any], f: dict[str, Any], t: str) -> Any:
