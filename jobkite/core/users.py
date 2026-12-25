@@ -46,7 +46,7 @@ TERMS_VERSION = "2026-10-31"  # bump when terms.html / privacy.html change mater
 ALLOWLIST = USERS_DIR / "allowlist.json"
 # GROQ_API_KEY / NVIDIA_API_KEY may hold several keys (comma-separated), tried in order.
 KEY_NAMES = ["APIFY_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "SERPER_API_KEY",
-             "TELEGRAM_BOT_TOKEN", "LOCAL_AI_URL", "LOCAL_AI_MODEL"]
+             "TELEGRAM_BOT_TOKEN", "LOCAL_AI_URL", "LOCAL_AI_MODEL", "LOCAL_AI_KEY"]
 
 # Files that belonged to the single-user app; moved into the first account.
 LEGACY_FILES = ["jobs_cache.json", "llm_verdicts.json", "embeddings_cache.npz", "applicant_profile.json",

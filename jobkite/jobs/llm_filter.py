@@ -457,10 +457,11 @@ def _api(provider: str, key: str) -> Any:
                 from groq import Groq
 
                 hit = Groq(api_key=key, max_retries=0, timeout=120)
-            elif provider == "local":   # key = the address; local servers ignore the API key
+            elif provider == "local":   # key = the address; local servers ignore the API key, a hosted one gets LOCAL_AI_KEY
                 from openai import OpenAI
+                from jobkite.core import users
 
-                hit = OpenAI(api_key="local", base_url=key, max_retries=0, timeout=LOCAL_TIMEOUT)
+                hit = OpenAI(api_key=users.key("LOCAL_AI_KEY") or "local", base_url=key, max_retries=0, timeout=LOCAL_TIMEOUT)
             else:
                 from openai import OpenAI
 
