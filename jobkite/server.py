@@ -219,6 +219,21 @@ def archive_run(dry_run: bool = False, days: int = 3) -> dict:
     return _archive_old_jobs() if days == 3 else archive.run(days=days)
 
 
+@app.get("/api/insights")
+def insights_get() -> dict:
+    """What recruiters ask for, counted over every kept job (jobs/insights.py), and whether it is being updated."""
+    from jobkite.jobs import insights
+
+    return {"report": insights.report(), "status": insights.status()}
+
+
+@app.post("/api/insights/refresh")
+def insights_refresh() -> dict:
+    from jobkite.jobs import insights
+
+    return {"status": insights.start(force=True)}
+
+
 @app.get("/api/archive/search")
 def archive_search(q: str = "", limit: int = 40) -> dict:
     from jobkite.jobs import archive
@@ -2568,6 +2583,7 @@ def _autostart() -> None:
         users.thread(_ai_consumer)  # independent AI stage (see _ai_consumer)
         users.thread(__import__("jobkite.core.guard", fromlist=["x"]).loop)  # the system watches itself -> Telegram (problems + 21:00 summary)
         users.thread(_archive_loop)  # old jobs -> users/<id>/archive (cold storage), every 6 h
+        users.thread(__import__("jobkite.jobs.insights", fromlist=["x"]).loop)  # what recruiters ask for: a few posts an hour, words once a day
         users.thread(__import__("jobkite.apply.autoapply", fromlist=["x"]).live_loop)  # new Easy Apply jobs -> applied at once
         users.thread(lambda: _warm_jobs())  # warm the packed job list so the first page load is not a 9 s wait
         users.thread(lambda: (time.sleep(25), __import__('jobkite.apply.autoapply', fromlist=['x']).preview_cached()))  # and the Auto-apply job list

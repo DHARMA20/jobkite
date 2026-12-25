@@ -41,6 +41,7 @@ On Windows set `PYTHONIOENCODING=utf-8`.
 | E-mail and WhatsApp texts | `jobkite/outreach/messages.py` and its twin in `web/js/outreach.js` (`tests/test_messages.py` compares them) |
 | The setup prompt | `FP.SETUP_PROMPT` in `web/js/help.js`, `README.md`, `docs/SETUP_WITH_AI.md` (`tests/test_docs.py` compares them) |
 | Default settings | `DEFAULT_PREFS` in `jobkite/core/search_config.py` |
+| What recruiters want (skills and requirements counted over kept jobs, daily) | `jobkite/jobs/insights.py`, page `web/js/insights.js`, tests `tests/test_insights.py` |
 
 ## Rules
 

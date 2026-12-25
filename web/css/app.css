@@ -256,3 +256,11 @@ dialog.modal { border: 1px solid var(--line); background: var(--surface); color:
   .checks > div { grid-template-columns: 18px 1fr; } .checks > div > :last-child { grid-column: 2; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+/* What recruiters want (insights.js): one row per skill / requirement, a neutral bar (dark = required, light = nice to have) */
+.icol { display: flex; flex-direction: column; gap: 16px; } .itop { align-items: start; }
+.irow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, 120px) 42px; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 15px; } .irow:last-of-type { border-bottom: 0; }
+.ibar { display: block; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; } .ibar > i { display: block; height: 100%; background: var(--line-2); border-radius: 4px; } .ibar > i > b { display: block; height: 100%; background: var(--ink); }
+.ipct { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 14px; } .ihave { color: var(--ok); display: inline-flex; vertical-align: -2px; }
+.ilist { margin: 4px 0 0 18px; display: flex; flex-direction: column; gap: 6px; } .ih3 { font-size: 16px; margin: 16px 0 6px; } .ih3:first-child { margin-top: 0; }
+.iniche { padding: 9px 0; border-bottom: 1px solid var(--line); } .iniche:last-child { border-bottom: 0; } .iniche .chip { height: 22px; font-size: 12px; margin-left: 4px; }
+.iquote { margin: 6px 0 4px; padding-left: 10px; border-left: 3px solid var(--line-2); color: var(--text-2); font-size: 14px; }

@@ -2,7 +2,7 @@
 (() => {
   const { $, $$, esc, I, n, store, bus, api, toast, avatar, BOARD } = FP;
   const L = FP.live, D = FP.data;
-  const ROUTES = [["now", "Now", "radar"], ["jobs", "Jobs", "briefcase"], ["apply", "Applying", "bolt"], ["review", "Review new jobs", "sparkle"], ["settings", "Settings", "settings"], ["profile", "Your profile", "user"], ["help", "Help and shortcuts", "help"]];
+  const ROUTES = [["now", "Now", "radar"], ["jobs", "Jobs", "briefcase"], ["apply", "Applying", "bolt"], ["review", "Review new jobs", "sparkle"], ["insights", "What recruiters want", "activity"], ["settings", "Settings", "settings"], ["profile", "Your profile", "user"], ["help", "Help and shortcuts", "help"]];
   const TITLES = Object.fromEntries(ROUTES.map((r) => [r[0], r[1]]));
   const ALIAS = { "": "now", home: "now", today: "now", dashboard: "now", system: "now", autoapply: "apply", account: "settings", guide: "help" };
   let current = null;
@@ -91,7 +91,7 @@
         <div class="menu"><button class="btn ghost icon-only sm" id="userBtn" aria-label="Menu" aria-haspopup="true"><span id="userAv"></span></button>
           <div class="menu-panel" id="userMenu" hidden>
             <div style="padding:8px 12px 6px"><b id="userName" class="ellipsis" style="display:block">…</b><span class="faint xs" id="userSub"></span></div>
-            <a href="#/settings">${I("settings")} Settings</a><a href="#/profile">${I("user")} Your profile</a><a href="#/help">${I("help")} Help and shortcuts</a>
+            <a href="#/insights">${I("activity")} What recruiters want</a><a href="#/settings">${I("settings")} Settings</a><a href="#/profile">${I("user")} Your profile</a><a href="#/help">${I("help")} Help and shortcuts</a>
             <div style="padding:6px 12px"><label class="field" style="gap:4px"><span class="xs">“Find new jobs” looks back</span><select class="select sm" id="fetchRange"><option value="latest">To the last time</option><option value="1">Past hour</option><option value="3">Past 3 hours</option><option value="24">Past 24 hours</option><option value="all">All 7 days</option></select></label></div>
             <button class="mi" id="themeItem"></button><button class="mi" id="soundItem"></button><button class="mi" id="logoutItem">${I("logout")} Sign out</button></div></div>
       </header>
